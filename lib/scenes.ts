@@ -257,7 +257,7 @@ function ornaments(colors: string[], rnd: () => number) {
   )
 }
 export type Subject = { body: string; name: string }
-function styleArt(art: Drawing, style: number, colors: string[]) {
+export function styleArt(art: Drawing, style: number, colors: string[]) {
   // Remap fills, keeping the vector shape boundaries intact.
   const [ink, , , , , light] = colors
   const lookup = new Map<string, string>()

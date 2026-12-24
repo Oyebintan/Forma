@@ -157,3 +157,60 @@ test('reference style creation only forwards inline images and reuses the ID for
   assert.equal(generation.style_id, id)
   assert.equal(generation.model, body.model)
 })
+
+import { briefs, orchid } from '../lib/studio.ts'
+import { workflow } from '../lib/comfy.ts'
+import { POST as comfy } from '../app/api/comfy/route.ts'
+test('coordinated collection contains editable, distinct variations in every style', () => {
+  for (const [, prompt] of briefs) {
+    for (const style of [0, 1, 2, 3, 4, 5]) {
+      const variants = new Set()
+      for (let seed = 0; seed < 4; seed++) {
+        const result = compose(prompt, style, '16:9', orchid, seed)
+        assert.ok(result.layers.length >= 6)
+        const svg = wrap(result, [0, 1])
+        assert.doesNotMatch(svg, /NaN|undefined|<title>Background/)
+        variants.add(svg)
+      }
+      assert.equal(variants.size, 4)
+    }
+  }
+})
+test('ComfyUI accepts custom workflows and keeps number inputs numeric', () => {
+  const graph = workflow('modern train', '4:3', 0, orchid, 124, 'test', {
+    inputs: ['{{prompt}}', '{{seed}}', '{{width}}', '{{height}}'],
+  })
+  assert.match(graph.inputs[0], /modern train/)
+  assert.deepEqual(graph.inputs.slice(1), [124, 1280, 960])
+})
+test('ComfyUI rejects anonymous requests and retrieves only the submitted job', async (t) => {
+  const env = { ...process.env }
+  process.env.COMFY_URL = 'http://localhost:8188'
+  process.env.FORMA_ACCESS_TOKEN = 'test'
+  delete process.env.COMFY_WORKFLOW
+  t.after(() => {
+    process.env = env
+  })
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url)
+    if (url.endsWith('/prompt')) {
+      assert.equal(JSON.parse(options.body).prompt[5].inputs.steps, 30)
+      return Response.json({ prompt_id: 'job1' })
+    }
+    if (url.endsWith('/history/job1'))
+      return Response.json({
+        job1: {
+          outputs: { 7: { images: [{ filename: 'a.png', type: 'output', subfolder: '' }] } },
+        },
+      })
+    return new Response('image', { headers: { 'Content-Type': 'image/png' } })
+  })
+  assert.equal((await comfy(request())).status, 401)
+  assert.equal(calls.length, 0)
+  const r = request()
+  r.headers.set('authorization', 'Bearer test')
+  const output = await comfy(r)
+  assert.equal(await output.text(), 'image')
+  assert.equal(calls.length, 3)
+})

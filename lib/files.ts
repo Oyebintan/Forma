@@ -102,10 +102,18 @@ export function readVector(source: string): Drawing {
 export function svgURL(svg: string) {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
-export async function download(art: Version, title: string, format: string, scale: number) {
+export async function download(
+  art: Version,
+  title: string,
+  format: string,
+  scale: number,
+  optimize = false,
+) {
   const svg = wrap(art, art.hidden)
   let file = new Blob([svg], { type: 'image/svg+xml' })
-  if (format !== 'SVG') {
+  if (format === 'PDF' || (format === 'SVG' && optimize))
+    file = await (await import('./publish')).publish(art, format)
+  else if (format !== 'SVG') {
     const img = new Image()
     img.src = svgURL(svg)
     await img.decode()

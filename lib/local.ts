@@ -1,3 +1,4 @@
+import { briefFor, studio } from './studio.ts'
 import { match } from './match.ts'
 import { icons } from '@iconify-json/fluent-emoji-flat'
 import { draw } from './scenes.ts'
@@ -34,6 +35,7 @@ export function compose(
   palette: string[],
   seed: number,
 ) {
+  if (briefFor(prompt) >= 0) return { ...studio(prompt, style, ratio, palette, seed), palette }
   const { scene, names } = identify(prompt)
   if (!scene && !names.length && !/\b(space|stars|night|galaxy)\b/i.test(prompt)) return null
   const subjects = names.map((key, index) => {

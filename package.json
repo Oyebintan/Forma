@@ -17,10 +17,13 @@
     "fflate": "^0.8.4",
     "idb-keyval": "^6.3.0",
     "imagetracerjs": "^1.2.6",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.96.0",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "svg2pdf.js": "^2.10.0",
+    "svgo": "^4.1.0",
     "svgpath": "^2.7.3"
   },
   "devDependencies": {

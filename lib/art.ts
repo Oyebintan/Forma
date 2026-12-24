@@ -39,6 +39,7 @@ export type Drawing = {
 }
 export type Version = Drawing & {
   traceId?: number
+  originId?: number
   prompt: string
   style: number
   palette: string[]

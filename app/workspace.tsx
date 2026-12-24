@@ -1,3 +1,5 @@
+import { Placement } from './placement'
+import { SlidersHorizontal } from 'lucide-react'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import {
   CircleHelp,
@@ -41,7 +43,13 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
   const [pos, offset] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number } | null>(null)
   const boundary = useRef<HTMLDivElement>(null)
-  const drawing = useMemo(() => wrap(art, art.hidden), [art])
+  const [target, place] = useState<number>()
+  const [draft, preview] = useState<Version>()
+  useEffect(() => {
+    place(undefined)
+    preview(undefined)
+  }, [art, show])
+  const drawing = useMemo(() => wrap(draft || art, art.hidden), [art, draft])
   const source = useMemo(() => svgURL(drawing), [drawing])
   const inks = useMemo(() => [...new Set(drawing.match(/#[a-f\d]{6}\b/gi))].slice(0, 48), [drawing])
   const { width, height } = art
@@ -170,47 +178,71 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
       </button>
       {show && (
         <div className="panel floating">
-          <h2>
-            Layers
-            <button aria-label="Close layers" onClick={() => layers(false)}>
-              <X size={17} />
-            </button>
-          </h2>
-          <div className="layerlist">
-            {art.layers
-              .map((l, i) => {
-                const hidden = art.hidden.includes(i)
-                return (
-                  <button
-                    key={i}
-                    disabled={busy || (!hidden && art.hidden.length === art.layers.length - 1)}
-                    onClick={() => toggleLayer(i)}
-                    aria-label={(hidden ? 'Show ' : 'Hide ') + l.name}
-                  >
-                    <img alt="" src={svgURL(wrap({ ...art, layers: [l] }))} />
-                    {l.name}
-                    {hidden ? <EyeOff /> : <Eye />}
-                  </button>
-                )
-              })
-              .reverse()}
-          </div>
-          <h2>Recolor artwork</h2>
-          <div className="inks">
-            {inks.map((c) => (
-              <label key={c} title={c} style={{ background: c }}>
-                <input
-                  type="color"
-                  aria-label={'Replace ' + c}
-                  disabled={busy}
-                  defaultValue={c}
-                  ref={(node) => {
-                    if (node) node.onchange = () => changeColor(c, node.value)
-                  }}
-                />
-              </label>
-            ))}
-          </div>
+          {target !== undefined && art.layers[target] ? (
+            <Placement
+              art={art}
+              i={target}
+              commit={commit}
+              close={() => place(undefined)}
+              preview={preview}
+            />
+          ) : (
+            <>
+              <h2>
+                Layers
+                <button aria-label="Close layers" onClick={() => layers(false)}>
+                  <X size={17} />
+                </button>
+              </h2>
+              <div className="layerlist">
+                {art.layers
+                  .map((l, i) => {
+                    const hidden = art.hidden.includes(i)
+                    return (
+                      <div className="layer-options" key={i}>
+                        <button
+                          className="adjust"
+                          disabled={hidden || busy}
+                          title={'Transform ' + l.name}
+                          aria-label={'Transform ' + l.name}
+                          onClick={() => place(i)}
+                        >
+                          <SlidersHorizontal size={15} />
+                        </button>
+                        <button
+                          disabled={
+                            busy || (!hidden && art.hidden.length === art.layers.length - 1)
+                          }
+                          onClick={() => toggleLayer(i)}
+                          aria-label={(hidden ? 'Show ' : 'Hide ') + l.name}
+                        >
+                          <img alt="" src={svgURL(wrap({ ...art, layers: [l] }))} />
+                          {l.name}
+                          {hidden ? <EyeOff /> : <Eye />}
+                        </button>
+                      </div>
+                    )
+                  })
+                  .reverse()}
+              </div>
+              <h2>Recolor artwork</h2>
+              <div className="inks">
+                {inks.map((c) => (
+                  <label key={c} title={c} style={{ background: c }}>
+                    <input
+                      type="color"
+                      aria-label={'Replace ' + c}
+                      disabled={busy}
+                      defaultValue={c}
+                      ref={(node) => {
+                        if (node) node.onchange = () => changeColor(c, node.value)
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
       <div className="floating toolbar">

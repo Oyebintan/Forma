@@ -29,7 +29,9 @@ import {
 } from 'lucide-react'
 import { examples, palettes, ratios, styles, wrap } from '../lib/art'
 import type { Version, Drawing } from '../lib/art'
-import { draw } from '../lib/scenes'
+import { briefs, orchid, studio } from '../lib/studio'
+import { Collection } from './collection'
+import { LayoutGrid, GalleryHorizontalEnd } from 'lucide-react'
 import { download, readVector, trace, svgURL } from '../lib/files'
 import { Library } from './library'
 import { Matches } from './matches'
@@ -39,9 +41,9 @@ import { saveArchive, type Entry } from '../lib/batch'
 import { Workspace } from './workspace'
 
 const initial: Version = {
-  ...draw(examples[0], 0, '1:1', palettes.Coast, 0),
-  prompt: examples[0],
-  palette: palettes.Coast,
+  ...studio(briefs[0][1], 0, '1:1', orchid, 0),
+  prompt: briefs[0][1],
+  palette: orchid,
   source: 'Local',
   time: 0,
   ratio: '1:1',
@@ -55,6 +57,8 @@ type Panel =
   | 'Reference styles'
   | 'Edit palette'
   | 'History'
+  | 'Collection'
+  | 'Variations'
   | 'Export'
   | 'Color palette'
   | 'Generation engine'
@@ -63,7 +67,7 @@ type Panel =
   | 'Aspect ratio'
   | ''
 type Saved = { title: string; versions: Version[]; index: number }
-const defaultProject: Saved = { title: 'Coastal Sunset', versions: [initial], index: 0 }
+const defaultProject: Saved = { title: 'Creative Flow', versions: [initial], index: 0 }
 const storageKey = 'forma:studio-v1'
 export default function Studio() {
   const [{ title, versions, index }, project] = useState(defaultProject)
@@ -113,7 +117,11 @@ export default function Studio() {
   const [drag, over] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const mode = ai ? 'Recraft AI' : 'Local'
+  const [comfy, connectComfy] = useState('')
+  const [optimized, optimize] = useState(false)
+  const [choices, variants] = useState<Version[]>([])
+  const [original, keep] = useState<{ file: File; time: number }>()
+  const mode = comfy ? 'ComfyUI' : ai ? 'Recraft AI' : 'Local'
   function restore(v: Version) {
     if (v.source === 'Trace') {
       const match = batch.findIndex((entry) => entry.result?.traceId === v.traceId)
@@ -261,7 +269,7 @@ export default function Studio() {
     if (completed.length !== entries.length)
       notify(completed.length + ' of ' + entries.length + ' traced. Check the marked images.')
   }
-  async function create() {
+  async function create(multiple = false) {
     if (!ready || busy) return
     if (!isTrace && (!prompt.trim() || (ai && !key))) {
       if (ai && !key) open('Generation engine')
@@ -272,7 +280,15 @@ export default function Studio() {
       fileInput.current?.click()
       return
     }
-    load(isTrace ? 'Tracing image' : ai ? 'Generating with Recraft' : 'Creating illustration')
+    load(
+      isTrace
+        ? 'Tracing image'
+        : comfy
+          ? 'Generating with ComfyUI'
+          : ai
+            ? 'Generating with Recraft'
+            : 'Creating illustration',
+    )
     notify('')
     try {
       let drawing: Drawing,
@@ -281,23 +297,57 @@ export default function Studio() {
         await processBatch()
         return
       } else {
-        const res = await fetch('/api/generate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt,
-            ratio,
-            style,
-            palette,
-            ai,
-            key: ai ? key : undefined,
-            styleId: ai ? custom?.styleId : undefined,
-            seed: Math.floor(Math.random() * 999999) + 1,
-          }),
-        })
-        const data = await res.json()
-        if (!res.ok) throw Error(data.message)
-        drawing = ai ? readVector(data.svg) : data
+        const seed = Math.floor(Math.random() * 999999) + 1
+        async function request(offset: number) {
+          const res = await fetch(comfy ? '/api/comfy' : '/api/generate', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(comfy ? { Authorization: 'Bearer ' + comfy } : {}),
+            },
+            body: JSON.stringify({
+              prompt,
+              ratio,
+              style,
+              palette,
+              ai,
+              key: ai ? key : undefined,
+              styleId: ai ? custom?.styleId : undefined,
+              seed: seed + offset,
+            }),
+          })
+          if (comfy && res.ok) {
+            const blob = await res.blob()
+            const file = new File([blob], 'Forma-generation.' + blob.type.split('/')[1], {
+              type: blob.type,
+            })
+            load('Converting to paths')
+            const vector = await trace(file, 24, 2, false, true)
+            return { ...vector, original: file }
+          }
+          const data = await res.json()
+          if (!res.ok) throw Error(data.message)
+          return ai ? readVector(data.svg) : data
+        }
+        if (multiple && !ai && !comfy) {
+          const set = await Promise.all(
+            [0, 1, 2, 3].map(async (i) => ({
+              ...(await request(i)),
+              prompt,
+              style,
+              ratio,
+              source: 'Local',
+              time: Date.now() + i,
+              hidden: [],
+            })),
+          )
+          variants(set)
+          open('Variations')
+          return
+        }
+        const { original: file, ...data } = await request(0)
+        if (file) keep({ file, time: seed })
+        drawing = file ? { ...data, originId: seed } : data
         active = data.palette || palette
         setPalette(active)
       }
@@ -309,7 +359,7 @@ export default function Studio() {
         style,
         palette: active,
         ratio,
-        source: ai ? 'AI' : 'Local',
+        source: ai || comfy ? 'AI' : 'Local',
         hidden: [],
         time,
       })
@@ -329,6 +379,14 @@ export default function Studio() {
   const chooseRatio = (value: string) => {
     setRatio(value)
     open('')
+  }
+  function chooseDesign(item: Version) {
+    restore(item)
+    tab(false)
+    showSettings(true)
+    open('')
+    commit(item)
+    if (window.innerWidth <= 730) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const editProject = () => open('Rename project')
   const disabled = !!busy || !ready
@@ -394,6 +452,16 @@ export default function Studio() {
           <Redo2 />
         </button>
         <span className="divider right" />
+        <button
+          className="history kits"
+          title="Collection"
+          aria-label="Collection"
+          disabled={disabled}
+          onClick={() => open('Collection')}
+        >
+          <LayoutGrid />
+          <span>Collection</span>
+        </button>
         <button
           className="history kits"
           title="Brand kits"
@@ -606,7 +674,7 @@ export default function Studio() {
                     <small>{prompt.length}/500</small>
                   </div>
                 </div>
-                {edited && !ai && <Matches prompt={prompt} />}
+                {edited && !ai && !comfy && <Matches prompt={prompt} />}
               </section>
               <section>
                 <h2>
@@ -690,11 +758,22 @@ export default function Studio() {
           )}
         </div>
         <div className="bottom">
+          {!isTrace && !ai && !comfy && (
+            <button
+              className="variations"
+              disabled={disabled}
+              onClick={() => create(true)}
+              aria-label="Generate four variations"
+              title="Generate four variations"
+            >
+              <GalleryHorizontalEnd size={19} />4
+            </button>
+          )}
           <button
             className="primary action"
             title="Ctrl / ⌘ + Enter"
             disabled={disabled}
-            onClick={create}
+            onClick={() => create()}
           >
             {busy ? (
               <>
@@ -744,7 +823,7 @@ export default function Studio() {
           if (locked) e.preventDefault()
           else open('')
         }}
-        className={panel === 'History' ? 'wide' : ''}
+        className={['History', 'Variations', 'Collection'].includes(panel) ? 'wide' : ''}
         onClick={(e) => {
           if (!locked && e.target === dialog.current) open('')
         }}
@@ -797,6 +876,35 @@ export default function Studio() {
               <button className="primary">Save name</button>
             </form>
           )}
+          {panel === 'Collection' && (
+            <Collection palette={palette} style={style} ratio={ratio} choose={chooseDesign} />
+          )}
+          {panel === 'Variations' && (
+            <>
+              <p>Choose a version to edit. The palette and style stay the same.</p>
+              <div className="versions alternatives">
+                {choices.map((v, i) => (
+                  <button key={i} onClick={() => chooseDesign(v)}>
+                    <img src={svgURL(wrap(v))} alt="" />
+                    <b>Option {i + 1}</b>
+                  </button>
+                ))}
+              </div>
+              <button
+                className="primary"
+                onClick={() =>
+                  saveArchive(
+                    choices.map((result, i) => ({
+                      file: new File([], 'Variation ' + (i + 1)),
+                      result,
+                    })),
+                  )
+                }
+              >
+                Download all SVGs
+              </button>
+            </>
+          )}
           {panel === 'History' && (
             <>
               <p>
@@ -838,13 +946,28 @@ export default function Studio() {
               </div>
               <h2>File format</h2>
               <div className="tabs">
-                {['SVG', 'PNG', 'JPG'].map((f) => (
+                {['SVG', 'PNG', 'JPG', 'PDF'].map((f) => (
                   <button key={f} aria-pressed={format === f} onClick={() => select(f)}>
                     {f}
                   </button>
                 ))}
               </div>
-              {format === 'SVG' ? (
+              {format === 'SVG' && (
+                <label className="opt">
+                  <input
+                    type="checkbox"
+                    checked={optimized}
+                    onChange={(e) => optimize(e.target.checked)}
+                  />{' '}
+                  Optimize SVG for web
+                </label>
+              )}
+              {format === 'PDF' ? (
+                <p>
+                  Single-page vector PDF for print and layout. Inspect complex gradients and masks
+                  before printing.
+                </p>
+              ) : format === 'SVG' ? (
                 <p>
                   Editable vector paths for Illustrator, Figma and Inkscape. Open in Illustrator to
                   save a native .ai file.
@@ -870,12 +993,26 @@ export default function Studio() {
                 className="primary"
                 onClick={() => {
                   open('')
-                  download(art, title, format, scale).catch((e) => notify(e.message))
+                  download(art, title, format, scale, optimized).catch((e) => notify(e.message))
                 }}
               >
                 <ArrowDownToLine />
                 Download {format}
               </button>
+              {original && art.originId === original.time && (
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    const a = document.createElement('a')
+                    a.download = original.file.name
+                    a.href = URL.createObjectURL(original.file)
+                    a.click()
+                    setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+                  }}
+                >
+                  Download original AI image
+                </button>
+              )}
               {format === 'SVG' && (
                 <button
                   className="secondary"
@@ -926,21 +1063,54 @@ export default function Studio() {
                 className="choice"
                 onClick={() => {
                   customize(undefined)
+                  connectComfy('')
                   setAI(false)
                   setKey('')
                   open('')
                 }}
               >
                 <Shapes />
-                Local{!ai && <Check />}
+                Local{!ai && !comfy && <Check />}
               </button>
               <p>
                 Free, template-based scenes and up to two matching objects. Try a lighthouse,
                 mountain cabin, cat, camera or rocket. Prompts go to this app’s server.
               </p>
+              <details className="comfy" open={!!comfy}>
+                <summary>ComfyUI · Self-hosted AI</summary>
+                <p>
+                  Use a model on your own computer or GPU server. Your prompt goes to the server
+                  configured in Forma. Remote compute may cost money. The result is automatically
+                  traced.
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const value = String(new FormData(e.currentTarget).get('token')).trim()
+                    if (!value) return
+                    connectComfy(value)
+                    setAI(false)
+                    setKey('')
+                    customize(undefined)
+                    open('')
+                  }}
+                >
+                  <input
+                    aria-label="Forma access token"
+                    name="token"
+                    type="password"
+                    autoComplete="off"
+                    placeholder="Forma access token"
+                    required
+                    defaultValue={comfy}
+                  />
+                  <button className="primary">Use ComfyUI</button>
+                </form>
+              </details>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
+                  connectComfy('')
                   setKey(String(new FormData(e.currentTarget).get('key')).trim())
                   if (pending) {
                     setPalette(pending.palette)
