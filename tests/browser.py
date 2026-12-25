@@ -105,6 +105,7 @@ with sync_playwright() as p:
         page.locator("#prompt").fill(
             "An artist in Lagos with a yellow umbrella and a red bicycle"
         )
+        click("Free GPU")
         click("Colab AI")
         label("Number of images").select_option("2")
         label("Colab seed").fill("13")
@@ -188,6 +189,7 @@ with sync_playwright() as p:
         click("WebP")
         assert download("Download WebP")[8:12] == b"WEBP"
         click("Generate")
+        click("Local")
         page.locator("#prompt").fill("A mountain cabin")
         click("Generate four variations")
         click("Option 1")
@@ -222,6 +224,58 @@ with sync_playwright() as p:
         page.reload(wait_until="networkidle")
         click("Projects")
         expect(btn("Original copy")).to_be_visible()
+        click("Close")
+        # The last explicit choice of the two free engines persists after reloading.
+        expect(btn("Generate four variations")).to_be_visible()
+        click("Free GPU")
+        click("Free GPU")
+        label("Limit the GPU vector to my six colors").check()
+        click("Close")
+        host = "https://tongyi-mai-z-image-turbo.hf.space"
+        url = host + "/gradio_api/file=/tmp/gradio/mock/image.png"
+        requests = []
+        mode = "image"
+
+        def respond(route):
+            req = route.request
+            requests.append(req.url)
+            if req.method == "POST":
+                assert req.url == host + "/gradio_api/call/generate"
+                assert "weaving" in req.post_data_json["data"][0]
+                assert "authorization" not in req.headers
+                route.fulfill(json={"event_id": "abc"})
+            elif req.url == url:
+                route.fulfill(content_type="image/png", body=Path("demo.png").read_bytes() if mode == "image" else b"bad")
+            else:
+                assert req.url.endswith("/generate/abc")
+                data = 'event: complete\ndata: [[{"image":{"url":"' + url + '"}}]]\n\n'
+                if mode == "quota":
+                    data = 'event: error\ndata: "GPU quota exceeded"\n\n'
+                route.fulfill(content_type="text/event-stream", body=data)
+
+        page.route(host + "/**", respond)
+        page.locator("#prompt").fill("A textile designer weaving an indigo moon")
+        click("Generate illustration")
+        expect(btn("Original")).to_have_attribute("aria-pressed", "true")
+        click("Vector")
+        traced = svg()
+        assert "<path" in traced and "<image" not in traced
+        fills = set(re.findall('fill="(#[0-9a-fA-F]{6})"', traced))
+        assert fills and fills.issubset(env["brand"].split()), fills
+        page.reload(wait_until="networkidle")
+        expect(btn("Original")).to_be_visible()
+        click("Export")
+        assert download("Download original AI image") == Path("demo.png").read_bytes()
+        click("Close")
+        mode = "quota"
+        click("Generate illustration")
+        expect(page.locator(".gpu-error")).to_contain_text("quota")
+        expect(btn("Original")).to_be_visible()
+        assert len(requests) == 5
+        mode = "bad"
+        click("Generate illustration")
+        expect(btn("Download untraced image")).to_be_visible()
+        assert download("Download untraced image") == b"bad"
         assert not errors, errors
         print("PASS")
     finally:

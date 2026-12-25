@@ -37,6 +37,7 @@ import { Matches } from './matches'
 import { PaletteEditor } from './palette'
 import type { Preset } from '../lib/reference'
 import { saveArchive, type Entry } from '../lib/batch'
+import { generateGPU } from '../lib/zero'
 import { cloudResults } from '../lib/cloud-result'
 import { Cloud } from './cloud'
 import { Projects } from './projects'
@@ -75,6 +76,16 @@ type Panel =
   | ''
 type Saved = { title: string; versions: Version[]; index: number }
 const defaultProject: Saved = { title: 'Creative Flow', versions: [initial], index: 0 }
+type Original = { file: File; time: number }
+const originalsKey = 'forma:originals-v1'
+const engineKey = 'forma:engine'
+function saveImage(file: File) {
+  const link = document.createElement('a')
+  link.download = file.name
+  link.href = URL.createObjectURL(file)
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+}
 const storageKey = 'forma:studio-v1'
 export default function Studio() {
   const [{ title, versions, index }, project] = useState(defaultProject)
@@ -97,6 +108,11 @@ export default function Studio() {
   const [imagePreview, originalSrc] = useState('')
 
   const [notice, notify] = useState('')
+  const [base, setBase] = useState<'Local' | 'Free GPU'>('Free GPU')
+  const [gpuError, showError] = useState('')
+  const [incoming, showIncoming] = useState('')
+  const [recovery, recover] = useState<File>()
+  const [exact, lockInks] = useState(false)
   const [ai, setAI] = useState(false)
   const [key, setKey] = useState('')
   const [batch, queue] = useState<Entry[]>([])
@@ -134,7 +150,13 @@ export default function Studio() {
   const [comfy, connectComfy] = useState('')
   const [optimized, optimize] = useState(false)
   const [choices, variants] = useState<Version[]>([])
-  const [originals, remember] = useState<{ file: File; time: number }[]>([])
+  const [originals, cache] = useState<Original[]>([])
+  function remember(items: Original[]) {
+    cache(items)
+    set(originalsKey, items).catch(() =>
+      notify('Originals are only available this session. Download to keep them.'),
+    )
+  }
   const original = originals.find((o) => o.time === art.originId)
   useEffect(() => {
     if (!original) {
@@ -146,7 +168,22 @@ export default function Studio() {
     return () => URL.revokeObjectURL(url)
   }, [original])
 
-  const mode = comfy ? 'ComfyUI' : ai ? 'Recraft AI' : 'Local'
+  const mode = comfy ? 'ComfyUI' : ai ? 'Recraft AI' : base
+  const direct = mode === 'Free GPU'
+  function selectEngine(value: 'Local' | 'Free GPU') {
+    customize(undefined)
+    connectComfy('')
+    setAI(false)
+    setKey('')
+    showError('')
+    setBase(value)
+    try {
+      localStorage.setItem(engineKey, value)
+    } catch {
+      /* session only */
+    }
+    open('')
+  }
   function restore(v: Version) {
     if (v.source === 'SVG') {
       setPalette(v.palette)
@@ -188,8 +225,14 @@ export default function Studio() {
     project({ title: name, versions: list, index: list.length - 1 })
   }
   useEffect(() => {
-    get<Saved>(storageKey)
-      .then((s) => {
+    try {
+      if (localStorage.getItem(engineKey) === 'Local') setBase('Local')
+    } catch {
+      /* private browsing */
+    }
+    Promise.all([get<Saved>(storageKey), get<Original[]>(originalsKey).catch(() => undefined)])
+      .then(([s, images]) => {
+        if (images) cache(images)
         if (s?.versions[s.index]) {
           project(s)
           restore(s.versions[s.index])
@@ -434,27 +477,55 @@ export default function Studio() {
       fileInput.current?.click()
       return
     }
+    showError('')
     job.current = new AbortController()
     const { signal } = job.current
     load(
       isTrace
         ? 'Tracing image'
-        : comfy
-          ? 'Generating with ComfyUI'
-          : ai
-            ? 'Generating with Recraft'
-            : 'Creating illustration',
+        : direct
+          ? 'Requesting GPU'
+          : comfy
+            ? 'Generating with ComfyUI'
+            : ai
+              ? 'Generating with Recraft'
+              : 'Creating illustration',
     )
     notify('')
     try {
-      let drawing: Drawing,
+      let drawing: Drawing & { originId?: number },
         active = palette
       if (isTrace) {
         await processBatch(signal)
         return
       } else {
         const seed = seedText && !ai ? Number(seedText) : Math.floor(Math.random() * 999999) + 1
+        async function vectorize(file: File) {
+          load('Converting to paths')
+          const url = URL.createObjectURL(file)
+          showIncoming(url)
+          try {
+            const vector = await trace(file, 24, 2, false, true, {
+              signal,
+              gpu: direct,
+              palette: direct && exact ? palette : undefined,
+            })
+            signal.throwIfAborted()
+            recover(undefined)
+            return { ...vector, original: file }
+          } catch (e) {
+            recover(file)
+            throw e
+          } finally {
+            showIncoming('')
+            URL.revokeObjectURL(url)
+          }
+        }
         async function request(offset: number) {
+          if (direct) {
+            const image = await generateGPU({ prompt, style, ratio, palette, seed }, signal, load)
+            return vectorize(image)
+          }
           const res = await fetch(comfy ? '/api/comfy' : '/api/generate', {
             method: 'POST',
             signal,
@@ -478,9 +549,7 @@ export default function Studio() {
             const file = new File([blob], 'Forma-generation.' + blob.type.split('/')[1], {
               type: blob.type,
             })
-            load('Converting to paths')
-            const vector = await trace(file, 24, 2, false, true, { signal })
-            return { ...vector, original: file }
+            return vectorize(file)
           }
           if (!res.headers.get('content-type')?.includes('application/json'))
             throw Error(
@@ -489,15 +558,11 @@ export default function Studio() {
           const data = await res.json()
           signal.throwIfAborted()
           if (!res.ok) {
-            if (res.status === 422 && !ai && !comfy) {
-              open('Cloud AI')
-              throw Error(data.message)
-            }
             throw Error(data.message)
           }
           return ai ? readVector(data.svg) : data
         }
-        if (multiple && !ai && !comfy) {
+        if (multiple && mode === 'Local') {
           const set = await Promise.all(
             [0, 1, 2, 3].map(async (i) => ({
               ...(await request(i)),
@@ -517,11 +582,15 @@ export default function Studio() {
         const { original: file, ...data } = await request(0)
         const originId = Date.now()
         if (file) remember([{ file, time: originId }, ...originals].slice(0, 4))
-        drawing = file ? { ...data, seed, originId } : ai ? data : { ...data, seed }
+        drawing = file
+          ? { ...data, seed, originId, ...(direct ? { model: 'Z-Image Turbo' } : {}) }
+          : ai
+            ? data
+            : { ...data, seed }
         active = data.palette || palette
         setPalette(active)
       }
-      const time = Date.now()
+      const time = direct && drawing.originId ? drawing.originId : Date.now()
 
       commit({
         ...drawing,
@@ -529,7 +598,7 @@ export default function Studio() {
         style,
         palette: active,
         ratio,
-        source: ai || comfy ? 'AI' : 'Local',
+        source: mode === 'Local' ? 'Local' : 'AI',
         hidden: [],
         time,
       })
@@ -537,10 +606,12 @@ export default function Studio() {
     } catch (err) {
       if (signal.aborted)
         notify(
-          comfy || ai
+          !isTrace && mode !== 'Local'
             ? 'Stopped waiting. Submitted jobs may still run on the provider.'
             : 'Stopped.',
         )
+      else if (direct && !isTrace)
+        showError(err instanceof Error ? err.message : 'Cloud generation failed. Try again later.')
       else notify(err instanceof Error ? err.message : 'Could not generate. Please try again.')
     } finally {
       job.current = null
@@ -884,6 +955,7 @@ export default function Studio() {
                   <button
                     className="accent"
                     onClick={() => {
+                      showError('')
                       mark(true)
                       setPrompt(examples[(examples.indexOf(prompt) + 1) % examples.length])
                     }}
@@ -899,6 +971,7 @@ export default function Studio() {
                     rows={3}
                     value={prompt}
                     onChange={(e) => {
+                      showError('')
                       mark(true)
                       setPrompt(e.target.value)
                     }}
@@ -906,26 +979,59 @@ export default function Studio() {
                   />
                   <div>
                     <button
-                      className="engine"
+                      className={direct ? 'engine active-engine' : 'engine'}
                       title="Choose a generation engine"
                       onClick={() => open('Generation engine')}
                     >
-                      {ai ? <KeyRound size={14} /> : <Shapes size={14} />}
+                      {direct ? (
+                        <CloudSun size={15} />
+                      ) : ai ? (
+                        <KeyRound size={14} />
+                      ) : (
+                        <Shapes size={14} />
+                      )}
                       {mode}
                       <ChevronDown size={13} />
                     </button>
-                    <button
-                      className="accent cloud-button"
-                      title="Generate with Google Colab"
-                      onClick={() => open('Cloud AI')}
-                    >
-                      <CloudSun size={15} />
-                      Colab AI
-                    </button>
+                    {(direct || mode === 'Local') && (
+                      <button
+                        className="engine-switch"
+                        title={direct ? 'Use built-in artwork' : 'Generate with Z-Image Turbo'}
+                        onClick={() => selectEngine(direct ? 'Local' : 'Free GPU')}
+                      >
+                        {direct ? 'Local' : 'Free GPU'}
+                      </button>
+                    )}
                     <small>{prompt.length}/500</small>
                   </div>
                 </div>
-                {edited && !ai && !comfy && <Matches prompt={prompt} />}
+                {direct && (
+                  <small className="gpu-hint">
+                    Prompts go to{' '}
+                    <a
+                      href="https://huggingface.co/spaces/Tongyi-MAI/Z-Image-Turbo"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Hugging Face
+                    </a>{' '}
+                    · Free quota
+                  </small>
+                )}
+                {direct && gpuError && (
+                  <div role="alert" className="gpu-error">
+                    {gpuError}
+                    <button className="accent" onClick={() => open('Generation engine')}>
+                      Choose engine
+                    </button>
+                  </div>
+                )}
+                {recovery && (
+                  <button className="secondary" onClick={() => saveImage(recovery)}>
+                    Download untraced image
+                  </button>
+                )}
+                {edited && mode === 'Local' && <Matches prompt={prompt} />}
               </section>
               <section>
                 <h2>
@@ -1019,7 +1125,7 @@ export default function Studio() {
               <X />
             </button>
           )}
-          {!busy && !isTrace && !ai && !comfy && (
+          {!busy && !isTrace && mode === 'Local' && (
             <button
               className="variations"
               disabled={disabled}
@@ -1049,13 +1155,14 @@ export default function Studio() {
             ) : (
               <>
                 <Sparkles />
-                {ai ? 'Generate · Uses credits' : 'Generate'}
+                {direct ? 'Generate illustration' : ai ? 'Generate · Uses credits' : 'Generate'}
               </>
             )}
           </button>
         </div>
       </aside>
       <Workspace
+        incoming={incoming}
         insert={() => open('Insert')}
         palette={palette}
         original={
@@ -1251,6 +1358,12 @@ export default function Studio() {
                   </small>
                 </div>
               </div>
+              {original && (
+                <p>
+                  These formats export the editable vector. For the full original, use Download
+                  original AI image below.
+                </p>
+              )}
               <h2>File format</h2>
               <div className="tabs">
                 {['SVG', 'PNG', 'JPG', 'WebP', 'PDF'].map((f) => (
@@ -1313,16 +1426,7 @@ export default function Studio() {
                 Download {format}
               </button>
               {original && art.originId === original.time && (
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    const a = document.createElement('a')
-                    a.download = original.file.name
-                    a.href = URL.createObjectURL(original.file)
-                    a.click()
-                    setTimeout(() => URL.revokeObjectURL(a.href), 60000)
-                  }}
-                >
+                <button className="secondary" onClick={() => saveImage(original.file)}>
                   Download original AI image
                 </button>
               )}
@@ -1372,18 +1476,26 @@ export default function Studio() {
             ))}
           {panel === 'Generation engine' && (
             <>
-              <button
-                className="choice"
-                onClick={() => {
-                  customize(undefined)
-                  connectComfy('')
-                  setAI(false)
-                  setKey('')
-                  open('')
-                }}
-              >
+              <button className="choice" onClick={() => selectEngine('Free GPU')}>
+                <CloudSun />
+                Free GPU{direct && <Check />}
+              </button>
+              <p>
+                Generate directly with Z-Image Turbo on Hugging Face ZeroGPU. Your browser sends the
+                prompt, style, color guidance, dimensions and seed. Avoid private information.
+                Anonymous access can have queues, usage limits and outages. No paid fallback.
+              </p>
+              <label className="opt">
+                <input
+                  type="checkbox"
+                  checked={exact}
+                  onChange={(e) => lockInks(e.target.checked)}
+                />
+                Limit the GPU vector to my six colors
+              </label>
+              <button className="choice" onClick={() => selectEngine('Local')}>
                 <Shapes />
-                Local{!ai && !comfy && <Check />}
+                Local{mode === 'Local' && <Check />}
               </button>
               <p>
                 Free, template-based scenes and up to three matching objects. Try a lighthouse,
@@ -1391,12 +1503,12 @@ export default function Studio() {
               </p>
               <button className="secondary" onClick={() => open('Cloud AI')}>
                 <CloudSun />
-                Cloud AI · Google Colab
+                Colab AI
               </button>
               <details className="comfy">
                 <summary>Reproducible seed {seedText && '· ' + seedText}</summary>
                 <p>
-                  Local and ComfyUI only. Leave blank for random variations.
+                  Free GPU, Local and ComfyUI. Leave blank for random variations.
                   {art.seed !== undefined ? ' Current seed ' + art.seed + '.' : ''}
                 </p>
                 <input
@@ -1428,6 +1540,7 @@ export default function Studio() {
                     e.preventDefault()
                     const value = String(new FormData(e.currentTarget).get('token')).trim()
                     if (!value) return
+                    showError('')
                     connectComfy(value)
                     setAI(false)
                     setKey('')
@@ -1460,6 +1573,7 @@ export default function Studio() {
                     showSettings(true)
                     hold(undefined)
                   }
+                  showError('')
                   setAI(true)
                   open('')
                 }}
@@ -1489,8 +1603,9 @@ export default function Studio() {
               <h2>Generate</h2>
               <p>
                 Try Surprise me, choose a style and colors, then press Generate or Ctrl / ⌘ + Enter.
-                Local uses a built-in scene and object library. For custom illustrations, open Cloud
-                AI to take your prompt to Colab.
+                Free GPU sends your prompt to Hugging Face and returns an original image plus
+                editable paths. Local matches a built-in library. Switch engines below the prompt.
+                Colab is optional.
               </p>
               <h2>Personalize</h2>
               <p>

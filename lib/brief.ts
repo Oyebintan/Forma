@@ -25,6 +25,10 @@ const tones: Record<string, string> = {
   '#fdbd40': 'gold',
   '#ffec4d': 'yellow',
 }
+export function paletteNames(palette: string[]) {
+  const colors = Object.keys(tones)
+  return palette.map((c) => tones[closestInk(c, colors)])
+}
 export function cloudBrief(
   prompt: string,
   style: number,
@@ -35,7 +39,6 @@ export function cloudBrief(
   variations = 1,
   exact = true,
 ) {
-  const colors = Object.keys(tones)
   return JSON.stringify({
     prompt: prompt.trim(),
     style: styles[style],
@@ -45,7 +48,7 @@ export function cloudBrief(
     avoid,
     variations,
     exact,
-    tones: palette.map((c) => tones[closestInk(c, colors)]),
+    tones: paletteNames(palette),
   })
 }
 

@@ -8,7 +8,7 @@ export async function trace(
   detail: number,
   remove: boolean,
   smooth: boolean,
-  options: { signal?: AbortSignal; tolerance?: number; palette?: string[] } = {},
+  options: { gpu?: boolean; signal?: AbortSignal; tolerance?: number; palette?: string[] } = {},
 ): Promise<Drawing> {
   options.signal?.throwIfAborted()
   const image = await createImageBitmap(file)
@@ -17,7 +17,8 @@ export async function trace(
     image.close()
     throw Error('Choose a smaller image (up to 50 megapixels).')
   }
-  const factor = Math.min(1, [360, 640, 960][detail] / Math.max(width, height))
+  const limit = options.gpu ? 1280 : [360, 640, 960][detail]
+  const factor = Math.min(1, limit / Math.max(width, height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * factor))
   canvas.height = Math.max(1, Math.round(height * factor))
@@ -25,7 +26,9 @@ export async function trace(
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
   image.close()
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  const worker = new Worker(new URL('./trace.worker.ts', import.meta.url))
+  const worker = options.gpu
+    ? new Worker(new URL('./gpu-trace.worker.ts', import.meta.url))
+    : new Worker(new URL('./trace.worker.ts', import.meta.url))
   const { signal, tolerance = 37, palette } = options
   let abort: () => void = () => {}
   try {

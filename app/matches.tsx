@@ -22,7 +22,7 @@ export function Matches({ prompt }: { prompt: string }) {
     <small className="matches" role="status">
       {found.length
         ? 'Local matches · ' + found.join(' + ')
-        : 'No local match. Use Colab AI for this prompt.'}
+        : 'No local match. Select Free GPU for this prompt.'}
     </small>
   )
 }

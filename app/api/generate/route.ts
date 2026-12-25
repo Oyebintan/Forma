@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const result = compose(prompt, style, ratio, palette, seed)
     if (!result)
       return error(
-        'No local match. Try a cabin, fox, sailboat or camera, or open Cloud AI for custom subjects.',
+        'No local match. Try a cabin, fox, sailboat or camera, or select Free GPU for custom subjects.',
         422,
       )
     return Response.json(result)

@@ -35,6 +35,7 @@ const lock = inputs('package-lock.json') + inputs('package.json') + process.vers
 const source = [
   'app',
   'lib',
+  'scripts/vtracer-loader.cjs',
   'public',
   'tsconfig.json',
   'next.config.mjs',

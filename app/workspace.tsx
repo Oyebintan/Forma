@@ -24,6 +24,7 @@ import { svgURL } from '../lib/files'
 type Props = {
   insert: () => void
   palette: string[]
+  incoming: string
   original: string
   art: Version
   commit: (v: Version) => void
@@ -35,6 +36,7 @@ type Props = {
 export function Workspace({
   insert,
   palette,
+  incoming,
   original,
   art,
   commit,
@@ -52,7 +54,9 @@ export function Workspace({
   }, [busy])
   const [show, layers] = useState(false)
   const [before, compare] = useState(false)
-  useEffect(() => compare(false), [art, original])
+  useEffect(() => {
+    compare(!!original && !!art.model && art.originId === art.time)
+  }, [art, original])
   const [move, pan] = useState(false)
   const [baseline, measure] = useState(0.58)
   const [zoom, scale] = useState<number | null>(null)
@@ -128,31 +132,49 @@ export function Workspace({
         }}
       >
         <div className={original || editing ? 'boundary comparing' : 'boundary'} ref={boundary}>
-          <div
-            className="artboard"
-            style={{
-              width: actual * width,
-              height: actual * height,
-              transform: 'translate(' + pos.x + 'px,' + pos.y + 'px)',
-            }}
-          >
-            <div className="caption">
-              <span>{before && original ? 'Original image' : 'Artboard 1'}</span>
-              <span>
-                {width} × {height}
-              </span>
-            </div>
-            {editing && (
-              <PathEditor
-                key={art.prompt + art.width + art.height}
-                art={art}
-                commit={commit}
-                close={() => edit(false)}
-                zoom={actual}
+          {incoming ? (
+            <img
+              className="incoming"
+              src={incoming}
+              alt="Generated image being converted to editable paths"
+            />
+          ) : (
+            <div
+              className="artboard"
+              style={{
+                width: actual * width,
+                height: actual * height,
+                transform: 'translate(' + pos.x + 'px,' + pos.y + 'px)',
+              }}
+            >
+              <div className="caption">
+                <span>
+                  {before && original
+                    ? art.model || 'Original image'
+                    : art.model
+                      ? 'Editable vector'
+                      : 'Artboard 1'}
+                </span>
+                <span>
+                  {width} × {height}
+                </span>
+              </div>
+              {editing && (
+                <PathEditor
+                  key={art.prompt + art.width + art.height}
+                  art={art}
+                  commit={commit}
+                  close={() => edit(false)}
+                  zoom={actual}
+                />
+              )}
+              <img
+                draggable="false"
+                src={before && original ? original : source}
+                alt={art.prompt}
               />
-            )}
-            <img draggable="false" src={before && original ? original : source} alt={art.prompt} />
-          </div>
+            </div>
+          )}
         </div>
       </div>
       <button
@@ -163,7 +185,7 @@ export function Workspace({
       >
         <PanelLeft />
       </button>
-      {original && !editing && (
+      {original && !editing && !incoming && (
         <div className="floating compare">
           <button
             aria-pressed={before}
