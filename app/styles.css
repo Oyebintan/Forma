@@ -1775,3 +1775,43 @@ input[type='checkbox'] {
     padding: 7px 9px;
   }
 }
+.ready-file {
+  margin: 12px 0;
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.ready-file a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ready-file img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  margin: 12px auto;
+}
+.ready-file input {
+  width: 100%;
+  margin-top: 12px;
+  padding: 7px;
+  border: 1px solid #dad7ed;
+  border-radius: 6px;
+}
+.gpu-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 9px;
+  font-size: 12px;
+}
+.gpu-options label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.gpu-options input {
+  accent-color: var(--accent);
+}

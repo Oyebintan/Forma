@@ -8,7 +8,13 @@ export async function trace(
   detail: number,
   remove: boolean,
   smooth: boolean,
-  options: { gpu?: boolean; signal?: AbortSignal; tolerance?: number; palette?: string[] } = {},
+  options: {
+    high?: boolean
+    gpu?: boolean
+    signal?: AbortSignal
+    tolerance?: number
+    palette?: string[]
+  } = {},
 ): Promise<Drawing> {
   options.signal?.throwIfAborted()
   const image = await createImageBitmap(file)
@@ -17,7 +23,7 @@ export async function trace(
     image.close()
     throw Error('Choose a smaller image (up to 50 megapixels).')
   }
-  const limit = options.gpu ? 1280 : [360, 640, 960][detail]
+  const limit = options.gpu ? (options.high ? 2048 : 1280) : [360, 640, 960][detail]
   const factor = Math.min(1, limit / Math.max(width, height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * factor))
@@ -49,9 +55,10 @@ export async function trace(
             viewBox: '0 0 ' + canvas.width + ' ' + canvas.height,
           })
       }
-      worker.postMessage({ image: pixels, count, detail, remove, smooth, tolerance, palette }, [
-        pixels.data.buffer,
-      ])
+      worker.postMessage(
+        { image: pixels, high: options.high, count, detail, remove, smooth, tolerance, palette },
+        [pixels.data.buffer],
+      )
     })
   } finally {
     signal?.removeEventListener('abort', abort)
@@ -187,6 +194,7 @@ export async function download(
   format: string,
   scale: number,
   optimize = false,
+  previewOnly = false,
 ) {
   const svg = wrap(art, art.hidden)
   let file = new Blob([svg], { type: 'image/svg+xml' })
@@ -221,9 +229,13 @@ export async function download(
   if (format === 'WebP' && file.type !== 'image/webp')
     throw Error('WebP export is unavailable in this browser.')
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(file)
   link.download =
     (title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Forma') + '.' + format.toLowerCase()
+  if (previewOnly) return new File([file], link.download, { type: file.type })
+  link.href = URL.createObjectURL(file)
+  document.body.append(link)
   link.click()
+  link.remove()
   setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+  return new File([file], link.download, { type: file.type })
 }

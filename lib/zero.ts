@@ -3,7 +3,7 @@
 import { paletteNames } from './brief.ts'
 
 const host = 'https://tongyi-mai-z-image-turbo.hf.space'
-const endpoint = host + '/gradio_api/call/generate'
+const endpoint = host + '/gradio_api/queue'
 const resolutions: Record<string, string> = {
   '1:1': '1024x1024',
   '4:3': '1152x864',
@@ -24,9 +24,10 @@ export type GPUSettings = {
   style: number
   ratio: string
   palette: string[]
+  high?: boolean
   seed: number
 }
-export function gpuInputs({ prompt, style, ratio, palette, seed }: GPUSettings) {
+export function gpuInputs({ prompt, style, ratio, palette, seed, high }: GPUSettings) {
   if (
     !prompt.trim() ||
     !directions[style] ||
@@ -46,14 +47,32 @@ export function gpuInputs({ prompt, style, ratio, palette, seed }: GPUSettings) 
     directions[style] +
     colors +
     ' Clear focal point and intentional negative space. No watermarks, labels or lettering unless explicitly requested.'
-  return { data: [description, resolutions[ratio] + ' ( ' + ratio + ' )', seed, 8, 3, false, []] }
+  const sizes: Record<string, string> = high
+    ? {
+        '1:1': '1536x1536',
+        '4:3': '1728x1296',
+        '3:4': '1296x1728',
+        '16:9': '2048x1152',
+        '9:16': '1152x2048',
+      }
+    : resolutions
+  return {
+    data: [description, sizes[ratio] + ' ( ' + ratio + ' )', seed, high ? 10 : 8, 3, false, []],
+  }
 }
 
+export class CapacityError extends Error {}
 const quota = 'The free GPU quota is exhausted or rate limited. Try later or select Local.'
 const unavailable =
   'The free GPU did not finish. The queue may be full or the prompt may have been declined. Try again later.'
 function failure(status: number, detail = '') {
-  if (status === 429 || /quota|rate limit|exceeded.*gpu/i.test(detail)) return Error(quota)
+  if (status === 429 || /quota|rate limit|exceeded.*gpu/i.test(detail))
+    return new CapacityError(quota)
+  if (
+    /queue (is )?full|no (available )?gpu|gpu unavailable/i.test(detail) ||
+    [502, 503, 504].includes(status)
+  )
+    return new CapacityError('Free GPU temporarily unavailable.')
   if (status === 401 || status === 403)
     return Error('Hugging Face is limiting anonymous access. Try later or choose another engine.')
   if (status === 400 || status === 422)
@@ -68,7 +87,7 @@ async function check(res: Response) {
 
 // Gradio returns heartbeats followed by a terminal event. Chunks may split a
 // UTF-8 character or an event. Stop as soon as the final response arrives.
-async function result(res: Response) {
+async function result(res: Response, id: string) {
   const stream = res.body?.getReader()
   if (!stream) throw Error(unavailable)
   const decoder = new TextDecoder()
@@ -88,8 +107,12 @@ async function result(res: Response) {
           .map((l) => l.slice(5).trimStart())
           .join('\n')
         if (kind === 'error') throw failure(0, data)
-        if (kind !== 'complete') continue
-        const info = JSON.parse(data)
+        if (!data) continue
+        const event = JSON.parse(data)
+        if (event?.event_id !== id) continue
+        if (event.msg !== 'process_completed') continue
+        if (!event.success) throw failure(0, JSON.stringify([event.title, event.output?.error]))
+        const info = event.output?.data
         const url = info?.[0]?.[0]?.image?.url
         if (
           typeof url !== 'string' ||
@@ -121,18 +144,26 @@ export async function generateGPU(
   }
   try {
     signal.throwIfAborted()
+    // The simplified call endpoint strips ZeroGPU quota details. Use the
+    // Space's generate queue (Gradio function 2) to distinguish rejections.
+    const session_hash = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
+      v.toString(16).padStart(2, '0'),
+    ).join('')
     const queued = await check(
-      await fetch(endpoint, {
+      await fetch(endpoint + '/join', {
         ...options,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(gpuInputs(input)),
+        body: JSON.stringify({ ...gpuInputs(input), session_hash, fn_index: 2 }),
       }),
     )
     const { event_id: id } = await queued.json()
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,96}$/.test(id)) throw Error(unavailable)
     progress('Waiting for GPU')
-    const url = await result(await check(await fetch(endpoint + '/' + id, options)))
+    const url = await result(
+      await check(await fetch(endpoint + '/data?session_hash=' + session_hash, options)),
+      id,
+    )
     progress('Receiving image')
     const res = await check(await fetch(url, options))
     const type = res.headers.get('content-type')?.split(';')[0]

@@ -240,17 +240,30 @@ with sync_playwright() as p:
             req = route.request
             requests.append(req.url)
             if req.method == "POST":
-                assert req.url == host + "/gradio_api/call/generate"
+                assert req.url == host + "/gradio_api/queue/join"
                 assert "weaving" in req.post_data_json["data"][0]
                 assert "authorization" not in req.headers
                 route.fulfill(json={"event_id": "abc"})
             elif req.url == url:
-                route.fulfill(content_type="image/png", body=Path("demo.png").read_bytes() if mode == "image" else b"bad")
+                route.fulfill(
+                    content_type="image/png",
+                    body=Path("demo.png").read_bytes() if mode == "image" else b"bad",
+                )
             else:
-                assert req.url.endswith("/generate/abc")
-                data = 'event: complete\ndata: [[{"image":{"url":"' + url + '"}}]]\n\n'
+                assert "/queue/data?session_hash=" in req.url
+                import json
+
+                result = {
+                    "msg": "process_completed",
+                    "event_id": "abc",
+                    "success": mode != "quota",
+                    "output": {"data": [[{"image": {"url": url}}]]},
+                }
                 if mode == "quota":
-                    data = 'event: error\ndata: "GPU quota exceeded"\n\n'
+                    result["output"] = {
+                        "error": "You have exceeded your ZeroGPU quota (60s requested vs. 0s left)."
+                    }
+                data = "data: " + json.dumps(result) + "\n\n"
                 route.fulfill(content_type="text/event-stream", body=data)
 
         page.route(host + "/**", respond)
@@ -267,11 +280,46 @@ with sync_playwright() as p:
         click("Export")
         assert download("Download original AI image") == Path("demo.png").read_bytes()
         click("Close")
+        label("Auto backup").uncheck()
         mode = "quota"
         click("Generate illustration")
         expect(page.locator(".gpu-error")).to_contain_text("quota")
         expect(btn("Original")).to_be_visible()
         assert len(requests) == 5
+        label("Auto backup").check()
+        import base64
+
+        image_buffer = io.BytesIO()
+        Image.open("demo.png").save(image_buffer, format="WEBP")
+
+        def horde(route):
+            url = route.request.url
+            if url.endswith("/async"):
+                assert "weaving" in route.request.post_data_json["prompt"]
+                route.fulfill(json={"id": "12345678-0000-0000-0000-000000000000"})
+            elif "/check/" in url:
+                route.fulfill(json={"done": True})
+            else:
+                assert "/status/" in url
+                route.fulfill(
+                    json={
+                        "generations": [
+                            {
+                                "state": "ok",
+                                "img": base64.b64encode(
+                                    image_buffer.getvalue()
+                                ).decode(),
+                            }
+                        ]
+                    }
+                )
+
+        page.route("https://aihorde.net/**", horde)
+        click("Generate illustration")
+        expect(page.locator(".caption")).to_contain_text("AI Horde")
+        click("Export")
+        assert download("Download original AI image") == image_buffer.getvalue()
+        click("Close")
         mode = "bad"
         click("Generate illustration")
         expect(btn("Download untraced image")).to_be_visible()

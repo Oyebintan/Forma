@@ -37,7 +37,8 @@ import { Matches } from './matches'
 import { PaletteEditor } from './palette'
 import type { Preset } from '../lib/reference'
 import { saveArchive, type Entry } from '../lib/batch'
-import { generateGPU } from '../lib/zero'
+import { generateWithBackup } from '../lib/providers'
+import { SaveFile } from './save-file'
 import { cloudResults } from '../lib/cloud-result'
 import { Cloud } from './cloud'
 import { Projects } from './projects'
@@ -109,6 +110,11 @@ export default function Studio() {
 
   const [notice, notify] = useState('')
   const [base, setBase] = useState<'Local' | 'Free GPU'>('Free GPU')
+  const [high, setHigh] = useState(false)
+  const [backup, setBackup] = useState(true)
+  const [cloudToken, setCloudToken] = useState('')
+  const [prepared, prepare] = useState<File>()
+  const [exportError, setExportError] = useState('')
   const [gpuError, showError] = useState('')
   const [incoming, showIncoming] = useState('')
   const [recovery, recover] = useState<File>()
@@ -149,6 +155,10 @@ export default function Studio() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [comfy, connectComfy] = useState('')
   const [optimized, optimize] = useState(false)
+  useEffect(() => {
+    prepare(undefined)
+    setExportError('')
+  }, [panel, format, scale, optimized])
   const [choices, variants] = useState<Version[]>([])
   const [originals, cache] = useState<Original[]>([])
   function remember(items: Original[]) {
@@ -226,6 +236,8 @@ export default function Studio() {
   }
   useEffect(() => {
     try {
+      setBackup(localStorage.getItem('forma:horde') !== 'off')
+      setHigh(localStorage.getItem('forma:detail') === 'high')
       if (localStorage.getItem(engineKey) === 'Local') setBase('Local')
     } catch {
       /* private browsing */
@@ -500,6 +512,7 @@ export default function Studio() {
         return
       } else {
         const seed = seedText && !ai ? Number(seedText) : Math.floor(Math.random() * 999999) + 1
+        let model = 'Z-Image Turbo'
         async function vectorize(file: File) {
           load('Converting to paths')
           const url = URL.createObjectURL(file)
@@ -508,6 +521,7 @@ export default function Studio() {
             const vector = await trace(file, 24, 2, false, true, {
               signal,
               gpu: direct,
+              high: direct && high,
               palette: direct && exact ? palette : undefined,
             })
             signal.throwIfAborted()
@@ -523,8 +537,15 @@ export default function Studio() {
         }
         async function request(offset: number) {
           if (direct) {
-            const image = await generateGPU({ prompt, style, ratio, palette, seed }, signal, load)
-            return vectorize(image)
+            const result = await generateWithBackup(
+              { prompt, style, ratio, palette, seed, high },
+              signal,
+              load,
+              backup,
+              cloudToken,
+            )
+            model = result.model
+            return vectorize(result.image)
           }
           const res = await fetch(comfy ? '/api/comfy' : '/api/generate', {
             method: 'POST',
@@ -583,7 +604,7 @@ export default function Studio() {
         const originId = Date.now()
         if (file) remember([{ file, time: originId }, ...originals].slice(0, 4))
         drawing = file
-          ? { ...data, seed, originId, ...(direct ? { model: 'Z-Image Turbo' } : {}) }
+          ? { ...data, seed, originId, ...(direct ? { model } : {}) }
           : ai
             ? data
             : { ...data, seed }
@@ -616,6 +637,19 @@ export default function Studio() {
     } finally {
       job.current = null
       load('')
+    }
+  }
+  async function exportFile(previewOnly: boolean) {
+    lock(true)
+    setExportError('')
+    try {
+      const file = await download(art, title, format, scale, optimized, previewOnly)
+      if (previewOnly || window.self !== window.top) prepare(file)
+      else open('')
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'Export failed. Try SVG.')
+    } finally {
+      lock(false)
     }
   }
   function nextPalette() {
@@ -1006,17 +1040,51 @@ export default function Studio() {
                   </div>
                 </div>
                 {direct && (
-                  <small className="gpu-hint">
-                    Prompts go to{' '}
-                    <a
-                      href="https://huggingface.co/spaces/Tongyi-MAI/Z-Image-Turbo"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Hugging Face
-                    </a>{' '}
-                    · Free quota
-                  </small>
+                  <>
+                    <div className="gpu-options">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={high}
+                          onChange={(e) => {
+                            setHigh(e.target.checked)
+                            try {
+                              localStorage.setItem(
+                                'forma:detail',
+                                e.target.checked ? 'high' : 'normal',
+                              )
+                            } catch {}
+                          }}
+                        />
+                        High detail
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={backup}
+                          onChange={(e) => {
+                            setBackup(e.target.checked)
+                            try {
+                              localStorage.setItem('forma:horde', e.target.checked ? 'on' : 'off')
+                            } catch {}
+                          }}
+                        />
+                        Auto backup
+                      </label>
+                    </div>
+                    <small className="gpu-hint">
+                      Prompts go to{' '}
+                      <a
+                        href="https://huggingface.co/spaces/Tongyi-MAI/Z-Image-Turbo"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Hugging Face
+                      </a>{' '}
+                      {cloudToken ? ' · Cloudflare enabled' : ''}
+                      {backup ? ' · AI Horde backup may share images publicly.' : ' · Free quota'}
+                    </small>
+                  </>
                 )}
                 {direct && gpuError && (
                   <div role="alert" className="gpu-error">
@@ -1412,34 +1480,39 @@ export default function Studio() {
                   </div>
                 </>
               )}
-              <button
-                className="primary"
-                onClick={() => {
-                  open('')
-                  load('Exporting ' + format)
-                  download(art, title, format, scale, optimized)
-                    .catch((e) => notify(e.message))
-                    .finally(() => load(''))
-                }}
-              >
+              <button className="primary" disabled={locked} onClick={() => exportFile(false)}>
                 <ArrowDownToLine />
-                Download {format}
+                {locked ? 'Preparing…' : 'Download ' + format}
               </button>
               {original && art.originId === original.time && (
-                <button className="secondary" onClick={() => saveImage(original.file)}>
+                <button
+                  className="secondary"
+                  disabled={locked}
+                  onClick={() => {
+                    saveImage(original.file)
+                    prepare(original.file)
+                  }}
+                >
                   Download original AI image
                 </button>
               )}
+              <button className="secondary" disabled={locked} onClick={() => exportFile(true)}>
+                Preview &amp; save {format}
+              </button>
+              {exportError && <p role="alert">{exportError}</p>}
+              {prepared && <SaveFile file={prepared} />}
               {format === 'SVG' && (
                 <button
                   className="secondary"
                   onClick={async () => {
-                    open('')
                     try {
                       await navigator.clipboard.writeText(wrap(art, art.hidden))
+                      open('')
                       notify('SVG copied to clipboard.')
                     } catch {
-                      notify('Clipboard unavailable. Use Download SVG instead.')
+                      prepare(
+                        new File([wrap(art, art.hidden)], 'Forma.svg', { type: 'image/svg+xml' }),
+                      )
                     }
                   }}
                 >
@@ -1482,8 +1555,11 @@ export default function Studio() {
               </button>
               <p>
                 Generate directly with Z-Image Turbo on Hugging Face ZeroGPU. Your browser sends the
-                prompt, style, color guidance, dimensions and seed. Avoid private information.
-                Anonymous access can have queues, usage limits and outages. No paid fallback.
+                prompt, style, color guidance, dimensions and seed. Avoid private information. High
+                detail uses more free quota for up to 2048 px. If capacity runs out, Auto backup
+                sends the brief to volunteer AI Horde workers at standard resolution. Anonymous
+                results may be shared with public datasets. Avoid private prompts. Queues can take
+                many minutes.
               </p>
               <label className="opt">
                 <input
@@ -1493,6 +1569,22 @@ export default function Studio() {
                 />
                 Limit the GPU vector to my six colors
               </label>
+              <details className="comfy">
+                <summary>Optional Cloudflare Workers Free</summary>
+                <p>
+                  Only for a server configured with a Workers Free account. Enter your Forma access
+                  token to try FLUX Schnell before AI Horde on quota errors. Leave blank to skip.
+                  Never enter a Cloudflare API key here.
+                </p>
+                <input
+                  className="field"
+                  aria-label="Cloudflare fallback access token"
+                  type="password"
+                  autoComplete="off"
+                  value={cloudToken}
+                  onChange={(e) => setCloudToken(e.target.value.trim())}
+                />
+              </details>
               <button className="choice" onClick={() => selectEngine('Local')}>
                 <Shapes />
                 Local{mode === 'Local' && <Check />}

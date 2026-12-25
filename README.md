@@ -40,9 +40,17 @@ If you downloaded the ZIP, open its project directory and run just the last two 
 
 ![Editable vector traced from a custom Lagos scene in Forma](docs/free-gpu.png)
 
-**Privacy and availability** — On Generate, your browser sends your prompt, style guidance, color descriptions where applicable, resolution and seed directly to the public Space. Avoid sensitive information. The request omits cookies and API keys. The Space receives your IP address and may store generated files. Review the [model card](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) before commercial use. Forma caches up to four recent AI originals in this browser's IndexedDB when storage is available. Download important files before clearing site data.
+**Privacy and availability** — On Generate, your browser sends your prompt, style guidance, color descriptions where applicable, resolution and seed directly to the public Space. Avoid sensitive information. The Hugging Face request omits cookies and API keys. The Space receives your IP address and may store generated files. Review the [model card](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) before commercial use. Forma caches up to four recent AI originals in this browser's IndexedDB when storage is available. Download important files before clearing site data.
 
-Free anonymous GPU capacity is shared. Queues, quota limits, service changes and outages can interrupt generation. After three minutes Forma stops waiting. Cancel also stops waiting, though a submitted job can still run. Errors leave your previous artwork intact. Retry later or select **Local** for built-in assets. Forma remembers your choice between these two engines. It never automatically switches to a paid service.
+**High detail** requests 1536 × 1536 for a square, 1728 × 1296 for landscape or 2048 × 1152 for widescreen, with portrait equivalents. It uses 10 steps, preserves full resolution during tracing, and allows up to 64 colors. It can take more GPU time. Standard uses 8 steps and up to 48 colors. The six-color option overrides the trace palette.
+
+**Auto backup** is enabled by default. A rate limit, explicit quota error or temporary capacity failure at Hugging Face triggers a new submission to [AI Horde](https://aihorde.net/) with the same brief, style, palette guidance and seed. The anonymous backup uses community GPUs, eight steps at up to 1024 pixels on the long edge, and Z-Image Turbo. **Volunteer workers receive the brief. Anonymous images may be shared with a public dataset.** Turn off Auto backup before generating confidential work. Keep the optional Cloudflare token empty to use only Hugging Face. For sensitive material, use Local on your own installation. Changes to High detail and Auto backup persist in the current browser.
+
+Horde queue times can exceed 30 minutes. Keep the page open. The editor displays an estimate when available and waits up to one hour for a backup. Cancel asks AI Horde to remove the job. A rejection, ambiguous failure, or manual cancellation does not trigger another submission. The editor does not pool accounts or rotate credentials.
+
+**Optional Cloudflare backup** can run FLUX Schnell before AI Horde. It requires a server administrator with a [Workers Free account](https://developers.cloudflare.com/workers-ai/platform/pricing/). Only use an account with a hard free allowance. Forma cannot verify your billing plan. Set `CF_FREE_ACCOUNT_ID`, `CF_AI_TOKEN` with Workers AI access and a long random `FORMA_ACCESS_TOKEN` in the server's private `.env.local`, then restart. In **Free GPU → Optional Cloudflare Workers Free**, enter only the Forma access token. It stays in memory until cleared or reloaded. A configured backup sends the brief through your Forma server. This is disabled without credentials. No Cloudflare account is required for AI Horde.
+
+Free anonymous GPU capacity is shared. Queues, quota limits, service changes and outages can interrupt generation. After three minutes Forma stops waiting on the initial Hugging Face request. Cancel also stops waiting, though a submitted job can still run. Errors leave your previous artwork intact. Retry later or select **Local** for built-in assets. Forma remembers your choice between these two engines. Recraft is never used for automatic fallback.
 
 ## Optional Colab and Kaggle workflow
 
@@ -111,6 +119,8 @@ Use the curved path button beside the pointer to select a shape. Drag a square a
 | WebP | Compressed image with transparency in supporting browsers. |
 | JPG | A flattened copy on white. |
 
+If an embedded preview blocks a download, use **Export → Preview & save** and open the file in a new tab. Press Ctrl or Cmd + S there. If tabs are blocked, copy the local file address into a new tab in the same browser while the dialog remains open. You can also right-click the full-resolution image. The temporary address stays on your device and expires when you close the dialog or change export settings.
+
 Raster exports are limited to 8,192 pixels per side and 32 megapixels. The app does not write proprietary .ai files directly.
 
 ## Optional open-ended prompts with ComfyUI
@@ -149,6 +159,7 @@ Optional browser regression test with a running trusted production build on port
 python -m pip install playwright Pillow nbformat vtracer==0.6.11
 python -m playwright install chromium
 python tests/browser.py
+python tests/exports.py
 ```
 
 The browser test simulates GPU responses, including quota errors, and exercises the actual browser tracer and notebook code. It checks SVG colors, layer edits, imports, export formats, original image recovery, snapshots and screen widths from 320 to 1440 pixels. It writes test files inside the ignored `test-results` directory. It does not test live GPU providers or Windows shell behavior.
@@ -161,7 +172,7 @@ The tests exercise the generator, palettes, color extraction, path manipulation,
 | Brand kits, colors and references | `app/library.tsx`, `app/palette.tsx`, `lib/reference.ts` |
 | Geometry and controls | `app/path-editor.tsx`, `lib/geometry.ts` |
 | Server routes | `app/api/generate/route.ts`, `app/api/styles/route.ts`, `app/api/comfy/route.ts`, `lib/comfy.ts` |
-| Direct generation | `lib/zero.ts`, `lib/gpu-trace.worker.ts`, `scripts/vtracer-loader.cjs` |
+| Direct generation | `lib/providers.ts`, `app/api/workers-ai/route.ts`, `lib/zero.ts`, `lib/gpu-trace.worker.ts`, `scripts/vtracer-loader.cjs` |
 | Notebook handoff | `app/cloud.tsx`, `public/Forma-Cloud.ipynb`, `lib/brief.ts`, `lib/cloud-result.ts` |
 | Design tools | `app/insert.tsx`, `app/placement.tsx`, `lib/elements.ts`, `app/projects.tsx` |
 | Local illustrations | `lib/city.ts`, `lib/studio.ts`, `lib/match.ts`, `lib/local.ts`, `lib/scenes.ts`, `lib/coast.ts`, `lib/art.ts` |
