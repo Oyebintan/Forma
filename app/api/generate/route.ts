@@ -1,3 +1,4 @@
+import { jsonBody } from '../../../lib/request.ts'
 import { isStyleId } from '../../../lib/reference.ts'
 import { ratios, styles } from '../../../lib/art.ts'
 import { compose, subjects } from '../../../lib/local.ts'
@@ -11,10 +12,8 @@ const sizes: Record<string, string> = {
   '9:16': '1024x1820',
 }
 export async function POST(request: Request) {
-  if (!request.headers.get('content-type')?.startsWith('application/json'))
-    return error('Use a JSON request.')
-  const data = await request.json().catch(() => null)
-  if (!data) return error('Missing prompt.')
+  const data = await jsonBody(request)
+  if (data instanceof Response) return data
   const { prompt, style, palette, ratio, seed, ai, key, styleId } = data
   if (
     (styleId !== undefined && (!ai || !isStyleId(styleId))) ||
@@ -26,6 +25,8 @@ export async function POST(request: Request) {
     typeof ratio !== 'string' ||
     !Object.hasOwn(ratios, ratio) ||
     !Number.isSafeInteger(seed) ||
+    seed < 0 ||
+    (ai !== undefined && typeof ai !== 'boolean') ||
     !Array.isArray(palette) ||
     palette.length !== 6 ||
     !palette.every((c) => typeof c === 'string' && /^#[a-f0-9]{6}$/i.test(c))
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     const result = compose(prompt, style, ratio, palette, seed)
     if (!result)
       return error(
-        'No local match. Try a cabin, fox, sailboat or camera, or select Recraft AI for custom subjects.',
+        'No local match. Try a cabin, fox, sailboat or camera, or open Cloud AI for custom subjects.',
         422,
       )
     return Response.json(result)
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
           })),
         },
       }),
-      signal: AbortSignal.timeout(110000),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(110000)]),
       redirect: 'error',
       cache: 'no-store',
     })

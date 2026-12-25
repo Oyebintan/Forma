@@ -16,6 +16,11 @@ export const ratios: Record<string, number[]> = {
 }
 export const examples = [
   'A red and white lighthouse on a rocky cliff, with ocean waves and seagulls at sunset',
+  'A cyclist riding with a basket of flowers',
+  'A yellow danfo bus in Lagos',
+  'A latte with coffee beans',
+  'A vinyl record on a turntable',
+  'A monstera in a hand-painted pot',
   'A cozy cabin among pine trees under snowy mountains at dawn',
   'A sailboat on a turquoise sea beneath the setting sun',
   'A fox floating among stars and planets',
@@ -45,7 +50,9 @@ export type Version = Drawing & {
   palette: string[]
   ratio: string
   hidden: number[]
-  source: 'Local' | 'AI' | 'Trace'
+  seed?: number
+  projectTitle?: string
+  source: 'Local' | 'AI' | 'Trace' | 'SVG' | 'Canvas'
   time: number
 }
 export function wrap(art: Drawing, hidden: number[] = []) {
@@ -53,7 +60,11 @@ export function wrap(art: Drawing, hidden: number[] = []) {
     .map(({ name, body }, i) =>
       hidden.includes(i)
         ? ''
-        : `<g id="layer-${i + 1}"><title>${name.replace(/[<>&]/g, '')}</title>${body}</g>`,
+        : `<g id="layer-${i + 1}"><title>${name
+            .replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f]/g, '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')}</title>${body}</g>`,
     )
     .join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${art.width}" height="${art.height}" viewBox="${art.viewBox}" stroke-linejoin="round" stroke-linecap="round">${art.credit || ''}<defs>${art.defs || ''}</defs>${layers}</svg>`

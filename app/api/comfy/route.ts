@@ -1,3 +1,4 @@
+import { jsonBody } from '../../../lib/request.ts'
 import { readFile } from 'node:fs/promises'
 import { timingSafeEqual } from 'node:crypto'
 import { workflow } from '../../../lib/comfy.ts'
@@ -17,7 +18,9 @@ export async function POST(req: Request) {
   const compare = Buffer.from('Bearer ' + secret)
   if (auth.length !== compare.length || !timingSafeEqual(auth, compare))
     return failure('Check your Forma access token.', 401)
-  const { prompt, ratio, seed, palette, style } = (await req.json().catch(() => null)) ?? {}
+  const body = await jsonBody(req)
+  if (body instanceof Response) return body
+  const { prompt, ratio, seed, palette, style } = body
   if (
     typeof prompt !== 'string' ||
     !prompt.trim() ||
@@ -25,6 +28,7 @@ export async function POST(req: Request) {
     typeof ratio !== 'string' ||
     !Object.hasOwn(ratios, ratio) ||
     !Number.isSafeInteger(seed) ||
+    seed < 0 ||
     !Number.isInteger(style) ||
     !styles[style] ||
     !Array.isArray(palette) ||

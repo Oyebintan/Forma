@@ -288,6 +288,7 @@ export function styleArt(art: Drawing, style: number, colors: string[]) {
   }
   const transform = (s: string) =>
     s.replace(/(fill|stroke|stop-color)="(#[0-9a-f]{6})"/gi, (_, key, hex) => {
+      if (style === 3 && key !== 'fill') return key + '="' + hex + '"'
       if (style === 1 && key === 'stroke') return 'stroke="#1b232b"'
       return key + '="' + paint(hex) + '"'
     })
@@ -322,9 +323,9 @@ export function draw(
   const [ink, blue, aqua, red, gold, light] = colors
   const has = (re: RegExp) => re.test(prompt.toLowerCase())
   const tower = has(/light\s?house|beacon/)
-  const cabin = has(/cabin|hut|cottage|chalet/)
+  const cabin = has(/cabin|\bhut\b|cottage|chalet/)
   const alpine = !tower && (cabin || has(/mountain|alpine|lake|peaks?|forest|pine trees?/))
-  const city = has(/city|skyline|urban|skyscraper/)
+  const city = has(/\bcity\b|skyline|urban|skyscraper/)
   const sea = tower || has(/coast|nautical|ocean|beach|sail|island|\bsea\b|waves?|boat|shore/)
   const night = has(/night|moon|midnight|space|galaxy|stars/)
   const landscape = alpine || city || sea
@@ -385,10 +386,30 @@ export function draw(
     )
   } else add('Backdrop', ornaments(colors, rnd))
   subjects.forEach(({ name, body }, i) => {
-    const small = subjects.length > 1
-    const size = landscape ? (small ? 9 : 13) : small ? 12 : 18
-    const x = (small ? 317 + i * 365 : 500) + (landscape ? shift : 0)
-    const y = landscape ? 579 : small ? 446 + i * 117 : 500
+    const three = subjects.length === 3
+    const pair = subjects.length === 2
+    const vertical =
+      pair &&
+      has(/\b(above|below|over|underneath|stacked|under)\b/) &&
+      !has(/\b(under|over) (a |the )?(sky|stars|moon|forest|city|sea|mountain)/)
+    const reverse = pair && (vertical ? has(/\b(below|under|underneath)\b/) : has(/\bright of\b/))
+    const pos = reverse ? 1 - i : i
+    const size = landscape ? (three ? 6.6 : pair ? 8.5 : 13) : three ? 9.8 : pair ? 11 : 18
+    const gap = landscape ? 145 : 189
+    let x = 500,
+      y = landscape ? 579 : 500
+    if (three) {
+      x += [0, -gap, gap][i]
+      y += (i ? 1 : -1) * (landscape ? 120 : 164)
+    } else if (pair) {
+      if (vertical) y += pos ? gap : -gap
+      else {
+        x += pos ? gap : -gap
+        y += (seed % 2 ? 1 : -1) * (pos ? 44 : -44)
+      }
+    } else if (has(/\bon the left\b|\bleft side\b/)) x -= 125
+    else if (has(/\bon the right\b|\bright side\b/)) x += 125
+    if (landscape) x += shift * 0.6
     add(
       name,
       g(g(body, -16 * size, -16 * size, size), x, y, 1, seed ? Math.round(rnd() * 28 - 14) : 0),

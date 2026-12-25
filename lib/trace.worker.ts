@@ -1,3 +1,4 @@
+import { cutout, closestInk } from './background'
 import tracer from 'imagetracerjs'
 import type { Layer } from './art'
 
@@ -26,36 +27,22 @@ function samples(data: Uint8ClampedArray, count: number) {
 }
 
 self.onmessage = ({
-  data: { image, count, detail, remove, smooth },
+  data: { image, count, detail, remove, smooth, tolerance, palette },
 }: MessageEvent<{
   image: ImageData
   count: number
   detail: number
   remove: boolean
   smooth: boolean
+  tolerance: number
+  palette?: string[]
 }>) => {
   try {
     const { data, width, height } = image
-    // Treat the most common corner as the backdrop, unless it's already transparent.
-    const corners = [0, width - 1, width * (height - 1), width * height - 1].map((i) =>
-      data.slice(i * 4, i * 4 + 4),
-    )
-    const difference = (c: Uint8ClampedArray, d: Uint8ClampedArray) =>
-      Math.max(...c.map((v, k) => Math.abs(v - d[k])))
-    const score = (c: Uint8ClampedArray) => corners.filter((d) => difference(c, d) < 32).length
-    const bg = corners.sort((c, d) => score(d) - score(c))[0]
+    if (remove) cutout(data, width, height, tolerance)
     let transparent = false
     for (let i = 0; i < data.length; i += 4) {
-      if (
-        data[i + 3] < 96 ||
-        (remove &&
-          bg[3] > 160 &&
-          Math.max(
-            Math.abs(data[i] - bg[0]),
-            Math.abs(data[i + 1] - bg[1]),
-            Math.abs(data[i + 2] - bg[2]),
-          ) < 38)
-      ) {
+      if (data[i + 3] < 96) {
         data.fill(0, i, i + 4)
         transparent = true
       } else data[i + 3] = 255
@@ -76,12 +63,13 @@ self.onmessage = ({
     for (const [path] of raw.matchAll(/<path\b[^>]+>/g)) {
       const rgb = path.match(/fill="rgb\((\d+),(\d+),(\d+)\)"/)
       if (!rgb || Number(path.match(/opacity="([^"]+)"/)?.[1] ?? 1) < 0.5) continue
-      const hex =
+      const source =
         '#' +
         rgb
           .slice(1)
           .map((n) => Number(n).toString(16).padStart(2, '0'))
           .join('')
+      const hex = palette ? closestInk(source, palette) : source
       if (!groups.has(hex)) groups.set(hex, [])
       groups.get(hex)!.push(path.replace(/rgb\([^)]+\)/g, hex))
     }

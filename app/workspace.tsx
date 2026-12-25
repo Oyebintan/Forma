@@ -1,5 +1,6 @@
 import { Placement } from './placement'
-import { SlidersHorizontal } from 'lucide-react'
+import { applyInks, recolor } from '../lib/elements'
+import { SlidersHorizontal, Shapes, PaintBucket } from 'lucide-react'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import {
   CircleHelp,
@@ -21,6 +22,8 @@ import type { Version } from '../lib/art'
 import { svgURL } from '../lib/files'
 
 type Props = {
+  insert: () => void
+  palette: string[]
   original: string
   art: Version
   commit: (v: Version) => void
@@ -29,10 +32,23 @@ type Props = {
   toggle: () => void
   settings: boolean
 }
-export function Workspace({ original, art, commit, help, busy, toggle, settings }: Props) {
+export function Workspace({
+  insert,
+  palette,
+  original,
+  art,
+  commit,
+  help,
+  busy,
+  toggle,
+  settings,
+}: Props) {
   const [editing, edit] = useState(false)
   useEffect(() => {
-    if (busy) edit(false)
+    if (busy) {
+      edit(false)
+      layers(false)
+    }
   }, [busy])
   const [show, layers] = useState(false)
   const [before, compare] = useState(false)
@@ -51,7 +67,15 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
   }, [art, show])
   const drawing = useMemo(() => wrap(draft || art, art.hidden), [art, draft])
   const source = useMemo(() => svgURL(drawing), [drawing])
-  const inks = useMemo(() => [...new Set(drawing.match(/#[a-f\d]{6}\b/gi))].slice(0, 48), [drawing])
+  const inks = useMemo(
+    () =>
+      [
+        ...new Set(
+          Array.from(drawing.matchAll(/(?:fill|stroke|stop-color)="(#[a-f\d]{6})"/gi), (m) => m[1]),
+        ),
+      ].slice(0, 48),
+    [drawing],
+  )
   const { width, height } = art
   const actual = zoom ?? baseline
   function fit() {
@@ -73,16 +97,7 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
   }
   function changeColor(from: string, to: string) {
     if (from === to) return
-    const replace = (source: string) => source.replaceAll(from, to)
-    commit({
-      ...art,
-      time: Date.now(),
-      layers: art.layers.map((l) => ({
-        name: l.name === from ? to : l.name,
-        body: replace(l.body),
-      })),
-      defs: replace(art.defs || ''),
-    })
+    commit(recolor(art, (c) => (c === from ? to : c)))
   }
   function toggleLayer(i: number) {
     commit({
@@ -129,7 +144,7 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
             </div>
             {editing && (
               <PathEditor
-                key={art.prompt}
+                key={art.prompt + art.width + art.height}
                 art={art}
                 commit={commit}
                 close={() => edit(false)}
@@ -165,6 +180,23 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
         </div>
       )}
       <button
+        className="floating insert"
+        disabled={busy}
+        onClick={() => {
+          compare(false)
+          edit(false)
+          layers(false)
+          insert()
+        }}
+        aria-label="Insert"
+        title="Insert text or a shape"
+      >
+        <Shapes />
+        <span>Insert</span>
+      </button>
+      <button
+        aria-label="Layers"
+        disabled={busy}
         className="floating layers"
         aria-pressed={show}
         onClick={() => {
@@ -217,7 +249,7 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
                           aria-label={(hidden ? 'Show ' : 'Hide ') + l.name}
                         >
                           <img alt="" src={svgURL(wrap({ ...art, layers: [l] }))} />
-                          {l.name}
+                          <span>{l.name}</span>
                           {hidden ? <EyeOff /> : <Eye />}
                         </button>
                       </div>
@@ -226,6 +258,14 @@ export function Workspace({ original, art, commit, help, busy, toggle, settings 
                   .reverse()}
               </div>
               <h2>Recolor artwork</h2>
+              <button
+                className="secondary map-colors"
+                disabled={busy}
+                onClick={() => commit(applyInks(art, palette))}
+              >
+                <PaintBucket />
+                Match my palette
+              </button>
               <div className="inks">
                 {inks.map((c) => (
                   <label key={c} title={c} style={{ background: c }}>

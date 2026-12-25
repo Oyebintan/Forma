@@ -51,13 +51,15 @@ const synonyms: Record<string, string> = {
   boat: 'sailboat',
   heart: 'red-heart',
   computer: 'laptop',
+  hat: 'top-hat',
+  balloon: 'balloon',
   music: 'musical-notes',
   paint: 'artist-palette',
   dinosaur: 't-rex',
   book: 'open-book',
 }
 const scenery =
-  /light\s?house|beacon|cabin|hut\b|cottage|chalet|mountain|alpine|lake|peaks?\b|forest|pine trees?|\bcity\b|skyline|urban|skyscraper|coast|nautical|ocean|beach|sail|\bsea\b|waves?|boat|shore|desert|dune/
+  /\b(light\s?house|beacon|cabin|hut|cottage|chalet|mountains?|alpine|lake|peaks?|forest|pine trees?|city|skyline|urban|skyscrapers?|coast|coastal|nautical|ocean|beach|sail|sailboats?|sailing|sea|waves?|boats?|shore|desert|dunes?)\b/
 const backdrop = new Set(
   'lighthouse light house cabin hut cottage mountain snow-capped-mountain sunrise-over-mountains forest pine evergreen-tree deciduous-tree tree city cityscape night-with-stars sunset sunrise beach-with-umbrella ocean wave water-wave sailboat boat desert sun moon crescent-moon new-moon cloud bird stars star sparkles flower hibiscus palm-tree'.split(
     ' ',
@@ -69,11 +71,13 @@ const ignore = new Set(
   ),
 )
 export function match(prompt: string, available: Set<string>) {
-  const phrase = prompt.toLowerCase()
+  const phrase = prompt
+    .toLowerCase()
+    .replace(/\b(?:without|no)\s+(?:(?:a|any|the|an)\s+)?[a-z-]+/g, ' ')
   const scene = scenery.test(phrase)
   const words = phrase.match(/[a-z0-9]+/g) || []
   const names: string[] = []
-  for (let i = 0; i < words.length && names.length < 2; i++) {
+  for (let i = 0; i < words.length && names.length < 3; i++) {
     for (let n = Math.min(4, words.length - i); n > 0; n--) {
       const part = words.slice(i, i + n).join('-')
       if (ignore.has(part)) continue

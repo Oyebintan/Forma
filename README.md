@@ -8,7 +8,15 @@ Generate a vector scene from a prompt, convert images into paths, and edit the r
 
 ## Windows quick start
 
-Install [Node.js 24 LTS](https://nodejs.org/), extract the project and double-click **Start-Forma.cmd**. Allow time for the first download and production build. Keep the window open and visit [127.0.0.1:3000](http://127.0.0.1:3000). After updating an existing installation, stop the server and run `npm ci` and `npm run build` in the project folder before launching again.
+Install [Node.js 24 LTS](https://nodejs.org/), extract the project and double-click **Start-Forma.cmd**. Allow time for the first download and production build. Keep the window open and visit [127.0.0.1:3000](http://127.0.0.1:3000). The launcher checks for a free port, installs packages on first start or after dependency changes, refreshes the build when inputs change and opens your browser. For an existing clone in your user folder, stop the server and run these commands in a normal PowerShell window.
+
+```powershell
+cd "$HOME\Forma"
+git pull --ff-only
+if ($LASTEXITCODE -eq 0) { .\Start-Forma.cmd }
+```
+
+Local generation, editing and tracing work without the Codex CLI. The Windows launcher requires Node 24 or later with npm. On a first installation, allow time for a download and build. No local GPU or Python installation is required.
 
 ## Run locally
 
@@ -23,20 +31,43 @@ npm run dev
 
 If you downloaded the ZIP, open its project directory and run just the last two commands. Open [localhost:3000](http://localhost:3000) and keep the Next.js server running.
 
+## Cloud AI for your own prompts
+
+[Open the SDXL notebook in Colab](https://colab.research.google.com/github/Oyebintan/Forma/blob/main/public/Forma-Cloud.ipynb) · [View the notebook source](public/Forma-Cloud.ipynb)
+
+1. In Forma, enter a subject, setting and composition in the prompt field. Choose a style, six colors and an aspect ratio. Click **Colab AI** beside Local. Keep the most important details near the beginning of the prompt because the model has a limited text context.
+2. Choose 1–4 variations and optionally a seed or elements to exclude. Keep the palette checkbox on for matching inks. Turn it off for 12 sampled colors, useful for portraits and shaded artwork. Click **Download preset notebook**. This prepares a file on your device with your brief inside.
+3. In [Colab](https://colab.research.google.com/), choose **File → Upload notebook**. Select an available free GPU under **Runtime → Change runtime type**, then **Runtime → Run all**. The first run downloads several GB of model weights to the cloud machine. The notebook uses [SDXL Base 1.0](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) and VTracer. Review the model license for your use.
+4. Drop the returned **Forma.zip** onto the editor or choose **Colab AI → Open Colab ZIP or SVG**. For multiple variations choose one to edit. Compare **Original** and **Vector**. Hide Background in Layers for transparency. Each ink is a separate path group. Tracing can simplify details. The ZIP contains original and reduced PNGs and layered SVGs. Keep it as a backup. The editor holds up to four recent originals until reload.
+5. To reuse a session, choose **Reuse an existing session → Copy brief**, enable `use_forma` in step 3 of the notebook, run the cell and paste the brief into the input prompt. Rerun step 4. To type directly into the notebook, turn off both `use_forma` and `use_embedded`.
+
+**If Colab has no GPU**, import the same notebook into [Kaggle](https://www.kaggle.com/code). Select an available GPU and enable Internet for downloading the model. Run the notebook and download Forma.zip from its working directory. Account verification and quota limits may apply on either platform. Only use runtimes you trust. Keep personalized notebooks and ZIPs private because they can contain prompts and palettes. The notebook has no automatic paid fallback. Both services require manual sign-in and a file transfer. The editor does not run a public tunnel or launch remote jobs behind the scenes.
+
 ## Make your first illustration
 
 1. Leave the engine on **Local**. Try “a robot under the stars”, “a dragon flying over a forest”, or “a bicycle beside a coffee cup”. The line below the prompt previews the recognized subjects as you type.
 2. Select a style and aspect ratio. Open **Color palette → Edit** to pick colors, enter hex codes, or paste up to six codes separated by commas or spaces. Click **Import** for pasted codes, then **Use palette**.
-3. Click **Generate** or press Ctrl or Cmd + Enter. Generate again for a variation.
+3. Click **Generate** or press Ctrl or Cmd + Enter. Generate again for a variation. To repeat a composition, open **Local → Reproducible seed**. Try “a fox above a robot” or “a cat, a balloon and a bicycle”.
 4. Use **Layers** for visibility and artwork recoloring. Choose **Edit paths** in the bottom toolbar to reshape individual objects, then **Export**.
 
-Local matches English keywords to hand-drawn scenes and up to two objects from the Microsoft Fluent Emoji Flat library. It uses templates and can miss actions, positions, adjectives, unsupported objects or complex descriptions. Prompts go to the app’s Next.js server. The preview matches text in the browser.
+Local matches English keywords to hand-drawn scenes and up to three objects from the Microsoft Fluent Emoji Flat library. It uses templates and can miss actions, positions, adjectives, unsupported objects or complex descriptions. Prompts go to the app’s Next.js server. The preview matches text in the browser.
 
 ## Build a matching set
 
 Open **Collection** to try Creative flow, Digital payments, Insights, Inbox, Security and Online store. Apply your own palette or choose original colors. Select a scene to edit or download all six SVGs in one ZIP with optional transparent backgrounds. The **4** button beside Generate previews four local variations. In **Layers**, adjust position, scale, rotation and stacking order.
 
 ![Six matching illustrations](docs/collection.png)
+
+Switch to **City stories** for the Lagos express, a flower cyclist, a camera, a latte, a turntable and a monstera. Choose Original colors for the collection palette.
+
+![City stories artwork](docs/city.png)
+
+## Projects and design tools
+
+- **Projects** or Ctrl / Cmd + S opens a shelf of named snapshots. Save a copy to retain the current artwork, including hidden layers, independently of the last 24 history versions. Use Blank canvas to start a design at the chosen aspect ratio. Browser storage is specific to the browser and site address.
+- Drop a single SVG or choose **Projects → Open SVG**. Forma preserves standard geometry, common gradients, transformations and named Forma groups. It skips scripts, remote references, embedded images, symbols, text and CSS. Convert type to curves first. Maximums are 18 MB and 50,000 elements. Import one file at a time. For a notebook ZIP over 40 MB, extract SVGs first.
+- **Insert** adds a shape or Latin text. Lettering is converted to editable outlines at insertion time. Choose the text and font before inserting. **Layers** lets you rename, position, rotate, resize, flip, fade, copy, reorder, delete or export a layer. Confirm placement with Apply transform.
+- **Layers → Match my palette** snaps solid colors and gradient stops to the closest swatches. Undo reverses the change. Applying this to a portrait can change skin tones.
 
 ## Palettes and styles
 
@@ -48,7 +79,7 @@ Open **Collection** to try Creative flow, Digital payments, Insights, Inbox, Sec
 
 ## Trace and edit
 
-Drop up to 20 PNG, JPG or WebP files onto the workspace or use **Vectorize**. Each file can be up to 20 MB and 50 megapixels. Choose 4–8 colors for logos or 12–24 for photos. Low, Medium and High sample up to 360, 640 and 960 pixels on the longest side. Background removal estimates the backdrop from the corners and can also remove similar foreground colors.
+Drop up to 20 PNG, JPG or WebP files onto the workspace or use **Vectorize**. Each file can be up to 20 MB and 50 megapixels. Choose 4–8 colors for logos or 12–24 for photos. Low, Medium and High sample up to 360, 640 and 960 pixels on the longest side. Background removal samples the corners and follows connected areas from the border. Adjust Edge tolerance if the subject touches the edges. Enclosed areas are preserved. Enable Match my palette for exact ink mapping. You can also paste images from the clipboard. Cancel stops local tracing or waiting for a remote job. Already-submitted remote jobs can still finish.
 
 Forma processes the queue one file at a time in browser workers. Select a successful file to compare **Original** and **Vector** while the source is loaded. **Download SVGs (.zip)** includes successful results in input order, with a numeric prefix to avoid collisions. Failed files are marked individually. Tracing never sends your images to a server.
 
@@ -63,7 +94,8 @@ Use the curved path button beside the pointer to select a shape. Drag a square a
 | SVG | Editable paths in Illustrator, Figma and Inkscape. Open in Adobe Illustrator and use Save As for a native .ai document. |
 | Optimized SVG | Smaller web asset. Keep the regular SVG as your editable master. |
 | PDF | Vector document for sharing and print. Check complex effects before printing. |
-| PNG | Lossless raster output with transparency at 1×, 2× or 4×. |
+| PNG | Lossless raster output with transparency at 0.25× to 4×. |
+| WebP | Compressed image with transparency in supporting browsers. |
 | JPG | A flattened copy on white. |
 
 Raster exports are limited to 8,192 pixels per side and 32 megapixels. The app does not write proprietary .ai files directly.
@@ -98,6 +130,16 @@ npm run build
 npm start
 ```
 
+Optional browser regression test with a running trusted production build on port 3000, in a separate terminal and Python environment.
+
+```sh
+python -m pip install playwright Pillow nbformat vtracer==0.6.11
+python -m playwright install chromium
+python tests/browser.py
+```
+
+The browser test exercises the actual notebook settings and tracing code using simulated image inference. It checks SVG colors, layer edits, imports, export formats, original image recovery, snapshots and screen widths from 320 to 1440 pixels. It writes test files inside the ignored `test-results` directory. It does not test live GPU providers or Windows shell behavior.
+
 The tests exercise the generator, palettes, color extraction, path manipulation, ZIP contents, input validation and mocked Recraft and ComfyUI requests. They require no API key or credits. The production build includes TypeScript checks. Use a Node.js host supporting Next.js route handlers. Before hosting for others, add authentication, rate limiting and request size limits.
 
 | Area | Files |
@@ -106,9 +148,13 @@ The tests exercise the generator, palettes, color extraction, path manipulation,
 | Brand kits, colors and references | `app/library.tsx`, `app/palette.tsx`, `lib/reference.ts` |
 | Geometry and controls | `app/path-editor.tsx`, `lib/geometry.ts` |
 | Server routes | `app/api/generate/route.ts`, `app/api/styles/route.ts`, `app/api/comfy/route.ts`, `lib/comfy.ts` |
-| Local illustrations | `lib/studio.ts`, `lib/match.ts`, `lib/local.ts`, `lib/scenes.ts`, `lib/coast.ts`, `lib/art.ts` |
+| Notebook handoff | `app/cloud.tsx`, `public/Forma-Cloud.ipynb`, `lib/brief.ts`, `lib/cloud-result.ts` |
+| Design tools | `app/insert.tsx`, `app/placement.tsx`, `lib/elements.ts`, `app/projects.tsx` |
+| Local illustrations | `lib/city.ts`, `lib/studio.ts`, `lib/match.ts`, `lib/local.ts`, `lib/scenes.ts`, `lib/coast.ts`, `lib/art.ts` |
 | Tracing, import and export | `lib/trace.worker.ts`, `lib/files.ts`, `lib/publish.ts` |
 
 ## Credits
 
 [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft is distributed under the MIT license via Iconify. The license notice is embedded in SVGs that use these objects. Interface icons come from Lucide. Inter is served locally through Fontsource. Image tracing uses [ImageTracerJS](https://github.com/jankovicsandras/imagetracerjs). SVG geometry and ZIP generation use svgpath and fflate.
+
+Outlined type uses opentype.js and Latin subsets of Inter, Fraunces and IBM Plex Mono via Fontsource. The OFL notices are in [public/fonts](public/fonts). The optional cloud notebook runs Diffusers and VTracer.

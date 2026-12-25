@@ -1467,3 +1467,261 @@ input[type='checkbox'] {
     margin-left: 3px;
   }
 }
+.insert {
+  top: var(--float);
+  right: calc(var(--float) + 109px);
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: #494955;
+}
+.insert:hover,
+.transform-tools button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.field,
+.cloud-dialog textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  border-radius: 9px;
+  border: 1px solid #dddce5;
+  margin: 10px 0;
+  background: white;
+  color: inherit;
+}
+.field:focus-visible,
+.cloud-dialog textarea:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.project-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.project-tools > * {
+  min-width: 0;
+}
+.content .project-tools button {
+  margin: 0;
+  font-size: 13px;
+}
+.content .project-tools input {
+  margin: 0;
+}
+.cloud-dialog .excerpt {
+  width: 100%;
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow: auto;
+  color: var(--ink);
+}
+.cloud-dialog a {
+  color: var(--accent);
+}
+.cloud-dialog .field {
+  margin: 6px 0;
+  font-size: 13px;
+}
+.cloud-dialog .primary {
+  margin-top: 8px;
+}
+.cloud-dialog .summary {
+  font-size: 13px;
+  gap: 6px;
+}
+.cloud-dialog p {
+  margin: 9px 0;
+}
+.cloud-dialog input.field {
+  height: 40px;
+}
+.cloud-dialog .comfy {
+  margin: 10px 0 0;
+}
+.cloud-dialog .comfy summary {
+  font-size: 13px;
+}
+.cloud-button {
+  font-size: 12px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--tint);
+}
+.snapshot {
+  position: relative;
+  min-width: 0;
+}
+.snapshot > button:first-child {
+  width: 100%;
+}
+.snapshot .remove-copy {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  background: white;
+  color: #b92953;
+  padding: 6px;
+  box-shadow: 0 1px 5px #25104320;
+}
+.versions button {
+  min-width: 0;
+}
+.elements {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 16px 0;
+}
+.elements button {
+  padding: 10px 4px;
+  border-radius: 9px;
+  background: #f7f7fa;
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+}
+.elements button[aria-pressed='true'] {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.elements img {
+  width: 40px;
+  height: 40px;
+}
+.inkset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.inkset button {
+  border-radius: 50%;
+  width: 30px;
+  aspect-ratio: 1;
+  box-shadow: inset 0 0 0 1px #0002;
+}
+.inkset button[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.inkset input {
+  width: 32px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.type-preview {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  margin: 10px 0 20px;
+  background: #f7f7fb;
+  border-radius: 8px;
+}
+.placement .field {
+  font-size: 13px;
+}
+.placement label {
+  margin: 10px 0;
+}
+.placement .transform-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 8px 0;
+}
+.transform-tools button {
+  font-size: 12px;
+  border-radius: 6px;
+  height: 30px;
+  background: #f5f4f9;
+}
+.placement .secondary,
+.map-colors {
+  height: 34px;
+  margin: 0;
+  font-size: 12px;
+}
+.map-colors {
+  margin: 0 0 10px;
+}
+.layer-options span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.layer-options button {
+  min-width: 0;
+}
+@media (max-width: 1120px) {
+  header .history span {
+    display: none;
+  }
+  header .history {
+    padding: 0;
+    width: 32px;
+  }
+}
+@media (max-width: 730px) {
+  .insert {
+    right: auto;
+    left: 12px;
+    top: 10px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .insert span {
+    display: none;
+  }
+  .brand {
+    font-size: 0;
+  }
+  .caption {
+    padding-left: 32px;
+  }
+  header .history {
+    width: 27px;
+  }
+  .panel {
+    z-index: 3;
+  }
+}
+@media (max-width: 390px) {
+  .content {
+    padding: 16px;
+  }
+  header {
+    padding: 0 7px;
+  }
+  .history,
+  .icon,
+  header .history {
+    width: 25px;
+  }
+  .export {
+    padding: 0 8px;
+  }
+}
+@media (min-width: 731px) and (max-width: 1300px) {
+  .insert {
+    left: calc(var(--float) + 46px);
+    right: auto;
+  }
+}
+@media (max-width: 730px) {
+  .type-preview {
+    object-fit: contain;
+  }
+  .cloud-dialog .sample i {
+    width: 16px;
+  }
+}

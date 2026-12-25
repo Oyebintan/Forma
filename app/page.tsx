@@ -5,7 +5,6 @@ import {
   ArrowDownToLine,
   Check,
   ChevronDown,
-  CloudCheck,
   Dices,
   History,
   ImageUp,
@@ -38,6 +37,11 @@ import { Matches } from './matches'
 import { PaletteEditor } from './palette'
 import type { Preset } from '../lib/reference'
 import { saveArchive, type Entry } from '../lib/batch'
+import { cloudResults } from '../lib/cloud-result'
+import { Cloud } from './cloud'
+import { Projects } from './projects'
+import { CloudSun, FolderOpen, Save, CloudOff } from 'lucide-react'
+import { Insert } from './insert'
 import { Workspace } from './workspace'
 
 const initial: Version = {
@@ -53,6 +57,9 @@ const initial: Version = {
 const ratioLabels = ['Square', 'Landscape', 'Portrait', 'Widescreen', 'Story']
 const thumbs = ['flat', 'line', 'duo', 'gradient', 'retro', 'mono']
 type Panel =
+  | 'Projects'
+  | 'Cloud AI'
+  | 'Insert'
   | 'Brand kits'
   | 'Reference styles'
   | 'Edit palette'
@@ -81,7 +88,14 @@ export default function Studio() {
   const [ratio, setRatio] = useState('1:1')
   const [busy, load] = useState('')
   const [ready, init] = useState(false)
-  const [saved, sync] = useState(false)
+  const [saved, sync] = useState<boolean | null>(false)
+  const [tolerance, setTolerance] = useState(37)
+  const [usePalette, limitInks] = useState(false)
+  const [seedText, fixSeed] = useState('')
+  const job = useRef<AbortController | null>(null)
+  const openSvg = useRef<HTMLInputElement>(null)
+  const [imagePreview, originalSrc] = useState('')
+
   const [notice, notify] = useState('')
   const [ai, setAI] = useState(false)
   const [key, setKey] = useState('')
@@ -120,9 +134,24 @@ export default function Studio() {
   const [comfy, connectComfy] = useState('')
   const [optimized, optimize] = useState(false)
   const [choices, variants] = useState<Version[]>([])
-  const [original, keep] = useState<{ file: File; time: number }>()
+  const [originals, remember] = useState<{ file: File; time: number }[]>([])
+  const original = originals.find((o) => o.time === art.originId)
+  useEffect(() => {
+    if (!original) {
+      originalSrc('')
+      return
+    }
+    const url = URL.createObjectURL(original.file)
+    originalSrc(url)
+    return () => URL.revokeObjectURL(url)
+  }, [original])
+
   const mode = comfy ? 'ComfyUI' : ai ? 'Recraft AI' : 'Local'
   function restore(v: Version) {
+    if (v.source === 'SVG') {
+      setPalette(v.palette)
+      return
+    }
     if (v.source === 'Trace') {
       const match = batch.findIndex((entry) => entry.result?.traceId === v.traceId)
       if (match >= 0) selectFile(match)
@@ -137,7 +166,7 @@ export default function Studio() {
   }
   function navigate(to: number) {
     if (!versions[to] || busy) return
-    project({ title, versions, index: to })
+    project({ title: versions[to].projectTitle || title, versions, index: to })
     restore(versions[to])
     if (versions[to].traceId) setTrace(versions[to])
     open('')
@@ -151,9 +180,12 @@ export default function Studio() {
       items.map((item) => (item.result?.traceId === v.traceId ? { ...item, result: v } : item)),
     )
   }
-  function append(results: Version[]) {
-    const list = [...versions.slice(0, index + 1), ...results].slice(-24)
-    project({ title, versions: list, index: list.length - 1 })
+  function append(results: Version[], name = title) {
+    const old = versions
+      .slice(0, index + 1)
+      .map((v) => (v.projectTitle ? v : { ...v, projectTitle: title }))
+    const list = [...old, ...results.map((v) => ({ ...v, projectTitle: name }))].slice(-24)
+    project({ title: name, versions: list, index: list.length - 1 })
   }
   useEffect(() => {
     get<Saved>(storageKey)
@@ -168,10 +200,21 @@ export default function Studio() {
   }, [])
   useEffect(() => {
     if (!ready) return
+    let current = true
     sync(false)
     set(storageKey, { title, versions, index })
-      .then(() => sync(true))
-      .catch(() => notify('Could not save. Export your illustration to keep it.'))
+      .then(() => {
+        if (current) sync(true)
+      })
+      .catch(() => {
+        if (current) {
+          sync(null)
+          notify('Could not save. Export your illustration to keep it.')
+        }
+      })
+    return () => {
+      current = false
+    }
   }, [title, versions, index, ready])
   useEffect(() => {
     if (panel !== 'Generation engine') hold(undefined)
@@ -194,7 +237,12 @@ export default function Studio() {
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (panel || busy || !(e.ctrlKey || e.metaKey)) return
-      if (e.key === 'Enter') {
+      if (e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        open('Projects')
+        return
+      }
+      if (e.key === 'Enter' && !e.repeat) {
         e.preventDefault()
         void create()
         return
@@ -208,8 +256,100 @@ export default function Studio() {
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
+  function openDrawing(v: Version, name: string) {
+    restore(v)
+    tab(false)
+    open('')
+    append([v], name)
+  }
+  async function importVector(f: File) {
+    if (busy || !ready) return
+    load('Opening SVG')
+    open('')
+    try {
+      if (/\.zip$/i.test(f.name)) {
+        if (f.size > 40000000) throw Error('Choose a Forma ZIP under 40 MB.')
+        const time = Date.now()
+        const result = cloudResults(new Uint8Array(await f.arrayBuffer()))
+        const data = result.map(({ name, svg, brief, seed }, i): Version => ({
+          ...readVector(svg, 'Colab illustration'),
+          source: 'AI',
+          time: time + i,
+          originId: time + i,
+          seed,
+          style,
+          ratio,
+          palette,
+          prompt: name,
+          hidden: [],
+          ...brief,
+        }))
+        remember(
+          [
+            ...result.flatMap(({ original }, i) =>
+              original ? [{ time: time + i, file: original }] : [],
+            ),
+            ...originals,
+          ].slice(0, 4),
+        )
+        if (data.length === 1) openDrawing(data[0], 'Colab illustration')
+        else {
+          variants(data)
+          open('Variations')
+        }
+        return
+      }
+      if (f.size > 18000000) throw Error('Choose an SVG under 18 MB.')
+      const name = f.name.replace(/\.svg$/i, '').slice(0, 64) || 'Imported'
+      const source = await f.text()
+      const drawing = readVector(source, name)
+      openDrawing(
+        {
+          ...drawing,
+          source: 'SVG',
+          time: Date.now(),
+          style,
+          ratio,
+          palette,
+          prompt: name,
+          hidden: [],
+        },
+        name,
+      )
+      if (/<(?:image|text|style|use)\b|\sstyle=/i.test(source))
+        notify('Opened SVG. Text, CSS, symbols and embedded images are skipped.')
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not read SVG.')
+    } finally {
+      load('')
+    }
+  }
+  function upload() {
+    openSvg.current?.click()
+  }
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      if (
+        panel ||
+        busy ||
+        !ready ||
+        !e.clipboardData?.files.length ||
+        /INPUT|TEXTAREA/.test((e.target as Element).tagName)
+      )
+        return
+      e.preventDefault()
+      chooseFiles(e.clipboardData.files)
+    }
+    window.addEventListener('paste', paste)
+    return () => window.removeEventListener('paste', paste)
+  })
   function chooseFiles(input: FileList | null) {
     if (!input?.length || busy) return
+    if (Array.from(input).some((f) => /\.(svg|zip)$/i.test(f.name) || f.type === 'image/svg+xml')) {
+      if (input.length === 1) void importVector(input[0])
+      else notify('Open one SVG at a time, separately from raster images.')
+      return
+    }
     if (input.length + batch.length > 20) {
       notify('Choose up to 20 images at a time.')
       return
@@ -229,19 +369,26 @@ export default function Studio() {
     selectFile(i)
     const entry = batch[i]
     if (entry.result) {
-      const pos = versions.lastIndexOf(entry.result)
+      const pos = versions.findLastIndex(
+        (v) => v.traceId === entry.result?.traceId && v.time === entry.result?.time,
+      )
       if (pos >= 0) navigate(pos)
       else append([entry.result])
     }
   }
-  async function processBatch() {
+  async function processBatch(signal: AbortSignal) {
     const completed: Version[] = []
-    const entries = batch.map(({ file }) => ({ file }) as Entry)
+    const entries = [...batch]
     const time = Date.now()
     for (const [i, entry] of entries.entries()) {
       load(entries.length > 1 ? 'Tracing ' + (i + 1) + ' of ' + entries.length : 'Tracing image')
       try {
-        const drawing = await trace(entry.file, count, detail, remove, smooth)
+        const drawing = await trace(entry.file, count, detail, remove, smooth, {
+          signal,
+          tolerance,
+          palette: usePalette ? palette : undefined,
+        })
+        signal.throwIfAborted()
         const id = time + i
         const result: Version = {
           ...drawing,
@@ -254,10 +401,17 @@ export default function Studio() {
           hidden: [],
           source: 'Trace',
         }
-        entries[i] = { ...entry, result }
+        entries[i] = { file: entry.file, result }
         completed.push(result)
-      } catch {
-        entries[i] = { ...entry, error: 'Could not trace. Check the file, background and detail.' }
+      } catch (e) {
+        signal.throwIfAborted()
+        entries[i] = {
+          file: entry.file,
+          error:
+            e instanceof Error
+              ? e.message
+              : 'Could not trace. Check the file, background and detail.',
+        }
       }
       queue([...entries])
     }
@@ -270,7 +424,7 @@ export default function Studio() {
       notify(completed.length + ' of ' + entries.length + ' traced. Check the marked images.')
   }
   async function create(multiple = false) {
-    if (!ready || busy) return
+    if (!ready || busy || job.current) return
     if (!isTrace && (!prompt.trim() || (ai && !key))) {
       if (ai && !key) open('Generation engine')
       else notify('Add a prompt to generate an illustration.')
@@ -280,6 +434,8 @@ export default function Studio() {
       fileInput.current?.click()
       return
     }
+    job.current = new AbortController()
+    const { signal } = job.current
     load(
       isTrace
         ? 'Tracing image'
@@ -294,13 +450,14 @@ export default function Studio() {
       let drawing: Drawing,
         active = palette
       if (isTrace) {
-        await processBatch()
+        await processBatch(signal)
         return
       } else {
-        const seed = Math.floor(Math.random() * 999999) + 1
+        const seed = seedText && !ai ? Number(seedText) : Math.floor(Math.random() * 999999) + 1
         async function request(offset: number) {
           const res = await fetch(comfy ? '/api/comfy' : '/api/generate', {
             method: 'POST',
+            signal,
             headers: {
               'Content-Type': 'application/json',
               ...(comfy ? { Authorization: 'Bearer ' + comfy } : {}),
@@ -322,17 +479,29 @@ export default function Studio() {
               type: blob.type,
             })
             load('Converting to paths')
-            const vector = await trace(file, 24, 2, false, true)
+            const vector = await trace(file, 24, 2, false, true, { signal })
             return { ...vector, original: file }
           }
+          if (!res.headers.get('content-type')?.includes('application/json'))
+            throw Error(
+              'Server returned an unexpected response. Check the connection and try again.',
+            )
           const data = await res.json()
-          if (!res.ok) throw Error(data.message)
+          signal.throwIfAborted()
+          if (!res.ok) {
+            if (res.status === 422 && !ai && !comfy) {
+              open('Cloud AI')
+              throw Error(data.message)
+            }
+            throw Error(data.message)
+          }
           return ai ? readVector(data.svg) : data
         }
         if (multiple && !ai && !comfy) {
           const set = await Promise.all(
             [0, 1, 2, 3].map(async (i) => ({
               ...(await request(i)),
+              seed: seed + i,
               prompt,
               style,
               ratio,
@@ -346,8 +515,9 @@ export default function Studio() {
           return
         }
         const { original: file, ...data } = await request(0)
-        if (file) keep({ file, time: seed })
-        drawing = file ? { ...data, originId: seed } : data
+        const originId = Date.now()
+        if (file) remember([{ file, time: originId }, ...originals].slice(0, 4))
+        drawing = file ? { ...data, seed, originId } : ai ? data : { ...data, seed }
         active = data.palette || palette
         setPalette(active)
       }
@@ -365,8 +535,15 @@ export default function Studio() {
       })
       if (window.innerWidth <= 730) window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not generate. Please try again.')
+      if (signal.aborted)
+        notify(
+          comfy || ai
+            ? 'Stopped waiting. Submitted jobs may still run on the provider.'
+            : 'Stopped.',
+        )
+      else notify(err instanceof Error ? err.message : 'Could not generate. Please try again.')
     } finally {
+      job.current = null
       load('')
     }
   }
@@ -408,17 +585,34 @@ export default function Studio() {
     <div
       className={'studio' + (settings ? '' : ' collapsed')}
       onDragOver={(e) => {
-        if (!panel && e.dataTransfer.types.includes('Files')) {
+        if (
+          (!panel || panel === 'Cloud AI' || panel === 'Projects') &&
+          e.dataTransfer.types.includes('Files')
+        ) {
           e.preventDefault()
-          over(true)
+          if (!panel) over(true)
         }
       }}
       onDrop={(e) => {
         e.preventDefault()
         over(false)
         if (!panel) chooseFiles(e.dataTransfer.files)
+        else if (['Cloud AI', 'Projects'].includes(panel) && e.dataTransfer.files.length === 1)
+          void importVector(e.dataTransfer.files[0])
       }}
     >
+      <input
+        hidden
+        type="file"
+        accept=".svg,.zip,image/svg+xml,application/zip"
+        ref={openSvg}
+        aria-label="Import SVG"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) void importVector(f)
+          e.target.value = ''
+        }}
+      />
       <header>
         <button className="brand" title="Rename project" onClick={editProject}>
           <img src="/forma.svg" alt="" width="33" height="33" />
@@ -429,10 +623,23 @@ export default function Studio() {
           <span>{title}</span>
           <PenLine size={15} />
         </button>
-        <span className="saved" title={saved ? 'Saved on this device' : 'Saving locally'}>
-          {saved ? <CloudCheck /> : <LoaderCircle className="spin" />}
+        <span
+          className="saved"
+          title={saved ? 'Saved on this device' : saved === null ? 'Save failed' : 'Saving locally'}
+        >
+          {saved ? <Save /> : saved === null ? <CloudOff /> : <LoaderCircle className="spin" />}
         </span>
         <div className="spacer" />
+        <button
+          className="history kits"
+          aria-label="Projects"
+          title="Projects"
+          disabled={disabled}
+          onClick={() => open('Projects')}
+        >
+          <FolderOpen />
+          <span>Projects</span>
+        </button>
         <button
           className="icon"
           aria-label="Undo"
@@ -498,14 +705,14 @@ export default function Studio() {
             Vectorize
           </button>
         </div>
-        <div className="controls">
+        <div className="controls" inert={!!busy}>
           <input
             hidden
             multiple
             type="file"
             aria-label="Choose image"
             ref={fileInput}
-            accept="image/png,image/webp,image/jpeg"
+            accept="image/png,image/webp,image/jpeg,image/svg+xml"
             onChange={(e) => {
               chooseFiles(e.target.files)
               e.target.value = ''
@@ -536,7 +743,7 @@ export default function Studio() {
                 >
                   <ImageUp size={batch.length ? 17 : 30} />
                   <strong>{batch.length ? 'Add images' : 'Upload or drop images'}</strong>
-                  {!batch.length && <small>Up to 20 PNG, JPG or WebP · 20 MB each</small>}
+                  {!batch.length && <small>PNG, JPG, WebP · 20 MB each or one SVG</small>}
                 </button>
                 {batch.length === 1 && preview && (
                   <img className="source-preview" src={preview} alt="Source" />
@@ -627,7 +834,42 @@ export default function Studio() {
                     />
                   </label>
                 ))}
-                <small>Background removal works best on solid colors.</small>
+                {remove && (
+                  <>
+                    <h2>
+                      <label htmlFor="tolerance">Edge tolerance</label>
+                      <span>{tolerance}</span>
+                    </h2>
+                    <input
+                      type="range"
+                      min="1"
+                      max="130"
+                      value={tolerance}
+                      id="tolerance"
+                      onChange={(e) => setTolerance(+e.target.value)}
+                    />
+                    <small>Only connected areas touching the border will be removed.</small>
+                  </>
+                )}
+                <label>
+                  Match my palette
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={usePalette}
+                    onChange={(e) => limitInks(e.target.checked)}
+                  />
+                </label>
+                {usePalette && (
+                  <button className="accent" onClick={() => open('Edit palette')}>
+                    <span className="sample">
+                      {palette.map((c, i) => (
+                        <i key={i} style={{ background: c }} />
+                      ))}
+                    </span>
+                    Edit palette
+                  </button>
+                )}
               </section>
               <small className="privacy">
                 <LockKeyhole size={15} />
@@ -641,9 +883,10 @@ export default function Studio() {
                   <label htmlFor="prompt">Prompt</label>
                   <button
                     className="accent"
-                    onClick={() =>
+                    onClick={() => {
+                      mark(true)
                       setPrompt(examples[(examples.indexOf(prompt) + 1) % examples.length])
-                    }
+                    }}
                   >
                     <Dices size={16} />
                     Surprise me
@@ -664,12 +907,20 @@ export default function Studio() {
                   <div>
                     <button
                       className="engine"
-                      title="Choose Local or Recraft AI"
+                      title="Choose a generation engine"
                       onClick={() => open('Generation engine')}
                     >
                       {ai ? <KeyRound size={14} /> : <Shapes size={14} />}
                       {mode}
                       <ChevronDown size={13} />
+                    </button>
+                    <button
+                      className="accent cloud-button"
+                      title="Generate with Google Colab"
+                      onClick={() => open('Cloud AI')}
+                    >
+                      <CloudSun size={15} />
+                      Colab AI
                     </button>
                     <small>{prompt.length}/500</small>
                   </div>
@@ -758,7 +1009,17 @@ export default function Studio() {
           )}
         </div>
         <div className="bottom">
-          {!isTrace && !ai && !comfy && (
+          {busy && job.current && (
+            <button
+              className="variations"
+              title="Cancel"
+              aria-label="Cancel"
+              onClick={() => job.current?.abort()}
+            >
+              <X />
+            </button>
+          )}
+          {!busy && !isTrace && !ai && !comfy && (
             <button
               className="variations"
               disabled={disabled}
@@ -795,11 +1056,19 @@ export default function Studio() {
         </div>
       </aside>
       <Workspace
-        original={art.traceId && art.traceId === batch[selected]?.result?.traceId ? preview : ''}
+        insert={() => open('Insert')}
+        palette={palette}
+        original={
+          original && original.time === art.originId
+            ? imagePreview
+            : art.traceId && art.traceId === batch[selected]?.result?.traceId
+              ? preview
+              : ''
+        }
         art={art}
         commit={commit}
         help={() => open('Help')}
-        busy={!!busy}
+        busy={disabled}
         toggle={() => showSettings(!settings)}
         settings={settings}
       />
@@ -813,7 +1082,7 @@ export default function Studio() {
       )}
       {drag && (
         <div className="drag" onDragLeave={() => over(false)}>
-          Drop images to vectorize
+          Drop an image, SVG or Colab ZIP
         </div>
       )}
       <dialog
@@ -823,7 +1092,9 @@ export default function Studio() {
           if (locked) e.preventDefault()
           else open('')
         }}
-        className={['History', 'Variations', 'Collection'].includes(panel) ? 'wide' : ''}
+        className={
+          ['Projects', 'History', 'Variations', 'Collection'].includes(panel) ? 'wide' : ''
+        }
         onClick={(e) => {
           if (!locked && e.target === dialog.current) open('')
         }}
@@ -835,6 +1106,36 @@ export default function Studio() {
               <X />
             </button>
           </h1>
+          {panel === 'Projects' && (
+            <Projects
+              art={art}
+              title={title}
+              upload={upload}
+              load={openDrawing}
+              palette={palette}
+              ratio={ratio}
+            />
+          )}
+          {panel === 'Cloud AI' && (
+            <Cloud
+              prompt={prompt}
+              style={style}
+              ratio={ratio}
+              palette={palette}
+              seed={seedText ? Number(seedText) : -1}
+              upload={upload}
+            />
+          )}
+          {panel === 'Insert' && (
+            <Insert
+              art={art}
+              palette={palette}
+              add={(v) => {
+                commit(v)
+                open('')
+              }}
+            />
+          )}
           {(panel === 'Brand kits' || panel === 'Reference styles') && (
             <Library
               mode={panel}
@@ -860,7 +1161,13 @@ export default function Studio() {
                 e.preventDefault()
                 const name = String(new FormData(e.currentTarget).get('title')).trim()
                 if (name) {
-                  project({ title: name, versions, index })
+                  project({
+                    title: name,
+                    versions: versions.map((v, i) =>
+                      i === index ? { ...v, projectTitle: name } : v,
+                    ),
+                    index,
+                  })
                   open('')
                 }
               }}
@@ -916,7 +1223,7 @@ export default function Studio() {
                   .map((v, i) => (
                     <button key={i} aria-pressed={index === i} onClick={() => navigate(i)}>
                       <img src={svgURL(wrap(v, v.hidden))} alt="" />
-                      <b>{v.prompt}</b>
+                      <b>{v.prompt || v.projectTitle || 'Canvas'}</b>
                       <small>
                         {v.time
                           ? v.source +
@@ -946,7 +1253,7 @@ export default function Studio() {
               </div>
               <h2>File format</h2>
               <div className="tabs">
-                {['SVG', 'PNG', 'JPG', 'PDF'].map((f) => (
+                {['SVG', 'PNG', 'JPG', 'WebP', 'PDF'].map((f) => (
                   <button key={f} aria-pressed={format === f} onClick={() => select(f)}>
                     {f}
                   </button>
@@ -975,13 +1282,16 @@ export default function Studio() {
               ) : (
                 <>
                   <p>
-                    {format === 'PNG'
+                    {format !== 'JPG'
                       ? 'Preserves transparent areas.'
                       : 'White background for transparent areas.'}
                   </p>
-                  <h2>Image scale</h2>
+                  <h2>
+                    Image scale · {Math.max(1, Math.round(art.width * scale))} ×{' '}
+                    {Math.max(1, Math.round(art.height * scale))}
+                  </h2>
                   <div className="tabs">
-                    {[1, 2, 4].map((s) => (
+                    {[0.25, 0.5, 1, 2, 4].map((s) => (
                       <button key={s} aria-pressed={scale === s} onClick={() => resize(s)}>
                         {s}×
                       </button>
@@ -993,7 +1303,10 @@ export default function Studio() {
                 className="primary"
                 onClick={() => {
                   open('')
-                  download(art, title, format, scale, optimized).catch((e) => notify(e.message))
+                  load('Exporting ' + format)
+                  download(art, title, format, scale, optimized)
+                    .catch((e) => notify(e.message))
+                    .finally(() => load(''))
                 }}
               >
                 <ArrowDownToLine />
@@ -1073,9 +1386,36 @@ export default function Studio() {
                 Local{!ai && !comfy && <Check />}
               </button>
               <p>
-                Free, template-based scenes and up to two matching objects. Try a lighthouse,
+                Free, template-based scenes and up to three matching objects. Try a lighthouse,
                 mountain cabin, cat, camera or rocket. Prompts go to this app’s server.
               </p>
+              <button className="secondary" onClick={() => open('Cloud AI')}>
+                <CloudSun />
+                Cloud AI · Google Colab
+              </button>
+              <details className="comfy">
+                <summary>Reproducible seed {seedText && '· ' + seedText}</summary>
+                <p>
+                  Local and ComfyUI only. Leave blank for random variations.
+                  {art.seed !== undefined ? ' Current seed ' + art.seed + '.' : ''}
+                </p>
+                <input
+                  className="field"
+                  aria-label="Seed"
+                  inputMode="numeric"
+                  value={seedText}
+                  placeholder="Random"
+                  onChange={(e) => {
+                    if (/^\d{0,10}$/.test(e.target.value) && Number(e.target.value) <= 4294967295)
+                      fixSeed(e.target.value)
+                  }}
+                />
+                {art.seed !== undefined && (
+                  <button className="secondary" onClick={() => fixSeed(String(art.seed))}>
+                    Reuse current seed
+                  </button>
+                )}
+              </details>
               <details className="comfy" open={!!comfy}>
                 <summary>ComfyUI · Self-hosted AI</summary>
                 <p>
@@ -1149,8 +1489,8 @@ export default function Studio() {
               <h2>Generate</h2>
               <p>
                 Try Surprise me, choose a style and colors, then press Generate or Ctrl / ⌘ + Enter.
-                Local uses a built-in scene and object library. For custom illustrations, choose
-                Recraft AI below the prompt.
+                Local uses a built-in scene and object library. For custom illustrations, open Cloud
+                AI to take your prompt to Colab.
               </p>
               <h2>Personalize</h2>
               <p>

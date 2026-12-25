@@ -1,13 +1,11 @@
+import { jsonBody } from '../../../lib/request.ts'
 import { isStyleId } from '../../../lib/reference.ts'
 
 const error = (message: string, status = 400) => Response.json({ message }, { status })
 export async function POST(request: Request) {
-  if (!request.headers.get('content-type')?.startsWith('application/json'))
-    return error('Expected JSON.')
   const limit = 12 * 1024 * 1024
-  if (Number(request.headers.get('content-length')) > limit)
-    return error('Choose fewer references.', 413)
-  const body = await request.json().catch(() => null)
+  const body = await jsonBody(request, limit)
+  if (body instanceof Response) return body
   const { key, images } = body ?? {}
   if (typeof key !== 'string' || !key.trim() || key.length > 512)
     return error('Enter your Recraft API key.')
@@ -30,7 +28,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({ model: 'recraftv3_vector', image_urls: images, match: 'regular' }),
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(110000),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(110000)]),
     })
     if (!result.ok)
       return error(

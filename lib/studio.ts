@@ -5,12 +5,12 @@ export const briefs = [
   [
     'Creative flow',
     'A designer wearing headphones working on a laptop with coffee and a plant',
-    /designer|freelanc|remote work|working|headphones|coding|programmer|student|creator|developer|illustrator|writer|workspace|home office/i,
+    /\b(designers?|freelancers?|freelancing|remote work|working (?:on|at|from)|coding|programmers?|students?|creators?|developers?|illustrators?|writers?|workspace|home office)\b/i,
   ],
   [
     'Digital payments',
     'Online payments with a floating bank card and gold coins',
-    /payment|credit card|bank|fintech|wallet|debit|money|savings|finance/i,
+    /\b(payments?|credit cards?|banks?|banking|fintech|wallets?|debit|money|savings|finance)\b/i,
   ],
   [
     'Insights',
@@ -30,7 +30,7 @@ export const briefs = [
   [
     'Online store',
     'Shopping bags and a discount tag for an online store',
-    /shopping|commerce|store|discount|retail|checkout/i,
+    /\b(shopping|e?commerce|stores?|discounts?|retail|checkout)\b/i,
   ],
 ] as const
 export const briefFor = (prompt: string) => briefs.findIndex(([, , re]) => re.test(prompt))
